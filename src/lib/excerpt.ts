@@ -15,8 +15,8 @@
 /** 截断长度：约 100 个字符，按码点计（中文一个字算一个），不是按字节。 */
 const MAX_LENGTH = 100;
 
-/** 纯图片块：整块就是一个 `![alt](url)`，前后允许空白。 */
-const WHOLE_IMAGE_BLOCK = /^!\[[^\]]*\]\([^)]*\)$/;
+/** 一个 Markdown 图片：`![alt](url)`。判「整块是不是纯图片」与「剥掉它」共用这一个形状。 */
+const IMAGE = /!\[[^\]]*\]\([^)]*\)/;
 
 /** 标题块：ATX 标题 `#` ~ `######` 后面跟一个空白。 */
 const HEADING_BLOCK = /^#{1,6}\s/;
@@ -39,7 +39,7 @@ export function excerpt(markdown: string | undefined): string {
 
     // 标题块与纯图片块都不是「一段话」，跳过它们继续找下一块。
     if (HEADING_BLOCK.test(trimmed)) continue;
-    if (WHOLE_IMAGE_BLOCK.test(trimmed)) continue;
+    if (isWholeImageBlock(trimmed)) continue;
 
     // 一块里既有图又有文字是常见写法（图 + 说明），这时整块算可用块，
     // 只是图片语法本身要被剥掉。
@@ -50,34 +50,35 @@ export function excerpt(markdown: string | undefined): string {
   return '';
 }
 
-/** 剥掉 Markdown 标记：图片整段删掉，链接只留文字，强调与行内代码去掉符号。 */
+/** 整块只有一个图片（前后允许空白）。这里不能用带 `g` 的 `IMAGE`，那会改动它的 `lastIndex`。 */
+function isWholeImageBlock(block: string): boolean {
+  const match = new RegExp(`^${IMAGE.source}$`).exec(block);
+  return match !== null;
+}
+
+/**
+ * 剥掉 Markdown 标记：图片整段删掉，链接只留文字，强调与行内代码去掉符号。
+ *
+ * **只剥标记，不改写作者的排版。** 具体说，标记外侧的空格一律保留：
+ * `塞进来的 **一段正文**。` 得到的是「塞进来的 一段正文。」而不是「塞进来的一段正文。」。
+ * 那个空格是原文里就有的分隔，规格 §10 第 4 步授权的是「剥掉标记符号」，不是
+ * 「顺手按中文习惯重排空格」——后者会把 `我 想 说 一句话` 压成 `我想说一句话`。
+ */
 function stripMarkup(text: string): string {
   return (
     text
       // 图片必须排在链接前面：先换链接会把 `![alt](url)` 变成 `!alt`，留下一个感叹号。
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+      .replace(new RegExp(IMAGE.source, 'g'), '')
       // 链接只保留可读的文字。
       .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
       /*
        * 强调与行内代码：去符号留内容。粗体先于斜体处理，否则 `**x**` 会剩一对星号。
-       *
-       * 标记里侧的空白一起吃掉：`** 粗 **` 与 `**粗**` 应该得到同一个结果。
+       * 标记**里侧**的空白一起吃掉（`** 粗 **` 与 `**粗**` 得到同一结果）。
        */
-      .replace(/\*\*\s*([^*]+?)\s*\*\*/g, '$1')
-      .replace(/\*\s*([^*]+?)\s*\*/g, '$1')
-      .replace(/`\s*([^`]+?)\s*`/g, '$1')
-      /*
-       * 两个中文字符之间的空格去掉。
-       *
-       * 删掉 `**` 之后会留下 `塞进来的 一段正文`——那个空格是标记两侧的排版产物，
-       * 在中文里本来就是错的（中文不用空格分词）。这条规则与标记无关、只看字符类别，
-       * 所以 `word **bold** word` 里英文单词之间的空格不会被误删。
-       *
-       * 只吃空格与制表符，**不吃换行**：Markdown 的软换行在渲染时是一个空格，
-       * 块内换行该保留成空格（见下面那条「合并连续空白」）。
-       */
-      .replace(/(?<=[\u4e00-\u9fff])[ \t]+(?=[\u4e00-\u9fff])/g, '')
-      // 合并连续空白：块内的换行与多空格都收成一个空格。
+      .replace(/\*\*[ \t]*([^*]+?)[ \t]*\*\*/g, '$1')
+      .replace(/\*[ \t]*([^*]+?)[ \t]*\*/g, '$1')
+      .replace(/`[ \t]*([^`]+?)[ \t]*`/g, '$1')
+      // 合并连续空白：块内的软换行与多空格都收成一个空格。
       .replace(/\s+/g, ' ')
       .trim()
   );

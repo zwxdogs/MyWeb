@@ -45,8 +45,9 @@ export async function getSortedPapers(): Promise<Paper[]> {
 /**
  * 项目排序的唯一真相：日期降序 → slug 升序。
  *
- * 第二级键不能省：同一天做的两个项目，没有第三级就退化成依赖 `getCollection()`
- * 的返回顺序，而那个顺序没有契约。slug 在集合内强制唯一，所以永远有全序。
+ * **第二级键必须有**：同一天做的两个项目，没有 `slug` 这一级就退化成依赖
+ * `getCollection()` 的返回顺序，而那个顺序没有契约。slug 在集合内强制唯一，
+ * 所以永远有全序。
  *
  * 日期比较用 `valueOf()`（内部是 Date 对象，来自 §5.5 的收窄写法）；
  * 比较器里一律用 `entry.id`，理由同 `sortPapers()`。
@@ -74,9 +75,12 @@ export async function getSortedProjects(): Promise<Project[]> {
 /**
  * 分享排序的唯一真相：日期降序 → slug 升序。
  *
- * **第三级键必须有**：同一天写两篇分享是很正常的事，没有 `slug` 这一级就退化成
+ * **第二级键必须有**：同一天写两篇分享是很正常的事，没有 `slug` 这一级就退化成
  * 依赖 `getCollection()` 的返回顺序，而那个顺序没有契约（设计稿 §6.2 专门点了这一条）。
  * slug 在集合内强制唯一，所以永远有全序。
+ *
+ * 注意分享只有**两**级键（日期与 slug），论文才是三级（year / month / slug）——
+ * 「每一级都要写全」说的是不能靠 sort 的稳定性去补，不是每条线都有三级。
  *
  * 比较器的写法与 `sortProjects()` 逐字同构：日期用 `valueOf()`，并列时比 `entry.id`。
  */

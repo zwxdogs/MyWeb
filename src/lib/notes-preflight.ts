@@ -27,7 +27,8 @@ const NOTE_SOURCES = import.meta.glob('/src/content/notes/*/index.md', {
  *
  * ⚠️ **骨架期分享是空的**，所以这条预检今天一条也跑不到——这正是它必须写下的
  * 理由：等第一篇分享进来时才写，就分不清「预检坏了」还是「内容错了」。
- * 往返验证（`scripts/verify.mjs` 断言六）会把临时条目送进来，让这条预检真的执行一次。
+ * 往返验证（`npm run verify:notes`，即 `scripts/notes-roundtrip.mjs`）会把临时条目
+ * 送进来，让这条预检真的执行一次。
  */
 export function assertNotesConsistent(notes: Note[]): void {
   const { directories, problems } = inspectCollectionDirectories({
