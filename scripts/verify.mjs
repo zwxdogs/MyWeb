@@ -25,9 +25,10 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withVerifyLock } from './verify-lock.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'dist');
@@ -52,54 +53,6 @@ const WHITELIST_FILE = join(ROOT, 'scripts', 'warnings-whitelist.json');
  * 图片真的消失时（源文件被误删、`figures` 被清空），这个下限会立刻跌破。
  */
 const MIN_IMAGES = 4;
-
-/**
- * 互斥锁：同一时刻只允许一个 `verify` 在跑。
- *
- * 这不是预防性洁癖，是有实测证据的：评审时我和一个子代理几乎同时各跑了一次
- * `npm run verify`，两次运行抢同一个 `dist/` 与同一个分享探针目录，结果输出里出现
- * 三条互相矛盾的失败——
- *
- * - 断言4「内容目录 notes/roundtrip-probe 存在，但没有详情页产物」；
- * - 断言5「磁盘上有 1 条分享没有对应的详情页：roundtrip-probe」；
- * - 断言6「删除探针后构建失败（退出码 3221226505）」。
- *
- * 三条都不是真的。真正发生的是：另一次运行在断言四读盘与断言六删探针之间，
- * 把探针塞了进来又删掉。**一个验收脚本被并发调用时给出假红，比它不检查更危险**
- * ——人会去查一个不存在的缺陷。
- *
- * 锁文件放**仓库根**，不放 `dist/` 里：`dist/` 每轮都会被整个删掉重建，锁要是住在
- * 里面，会在 `rmSync(DIST)` 那一刻把自己抹掉，等于没有锁。路径就是
- * `<仓库根>/.verify.lock`（`join(DIST, '..')` 只是从 `DIST` 这个已知常量反推仓库根）。
- *
- * `wx` 标志保证「不存在才创建」是原子的——两个进程同时抢，只有一个能成功。
- * 进程被强杀时会留下陈旧的锁，所以报错信息里直接告诉人怎么清。
- */
-const LOCK_FILE = join(ROOT, '.verify.lock');
-
-function acquireLock() {
-  try {
-    writeFileSync(LOCK_FILE, `${process.pid}\n`, { flag: 'wx' });
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    let holder = '';
-    try {
-      holder = readFileSync(LOCK_FILE, 'utf8').trim();
-    } catch {
-      // 锁文件读不到就按「有人占着」处理，不猜。
-    }
-    console.error(
-      `[npm run verify] 另一次 verify 正在跑（持有者 pid=${holder || '未知'}）。\n` +
-        `它和这次会抢同一个 dist/ 与同一个分享探针目录，两边都会给出假的失败。\n` +
-        `等它跑完再试；如果确认没有别的进程在跑（上次异常中断），删掉 ${LOCK_FILE} 再重试。`,
-    );
-    process.exit(1);
-  }
-}
-
-function releaseLock() {
-  rmSync(LOCK_FILE, { force: true });
-}
 
 /**
  * 断言清单。**这是唯一一处定义「一共几条」的地方**。
@@ -224,90 +177,89 @@ function detailDirectories(productDirectory) {
 
 // ────────────────────────────── 主流程 ──────────────────────────────
 
-// 先拿锁再动 dist/：并发运行的危害正是在「读盘与写盘交错」那一段。
-acquireLock();
-
 /*
- * 无论从哪条路径退出（正常收场、断言一短路、断言六里子进程抛错），锁都要放掉。
- * 用 `process.on('exit')` 而不是在每条 return 前手动释放：这个文件有两条提前
- * `process.exit()` 的出路，靠人记住「这里也要放锁」迟早漏一处。
+ * 整段主流程都包在锁里，因为并发运行的危害正是「读盘与写盘交错」那一段。
+ *
+ * 锁由 `verify-lock.mjs` 提供——`npm run verify:notes` 也用它，理由写在那个文件里
+ * （它才是探针目录的主人，只锁住 `verify` 等于没锁）。
  */
-process.on('exit', releaseLock);
+withVerifyLock(() => {
+  /**
+   * 先清掉 `dist/`：断言四、五判的是「这次构建产出了什么」，留着上一次的产物会让
+   * 一个已经删掉的内容目录继续在断言里「存在」。`.astro/` 缓存保留——它只是加速，
+   * 不影响产物清单。
+   *
+   * ⚠️ 这一步**不能**清 `/src/content/notes/` 下的探针：那是断言六正在用的临时条目，
+   * 不是产物。探针由 `notes-roundtrip.mjs` 自己负责清理（它在 `finally` 里删）。
+   */
+  rmSync(DIST, { recursive: true, force: true });
 
-/**
- * 先清掉 `dist/`：断言四、五判的是「这次构建产出了什么」，留着上一次的产物会让
- * 一个已经删掉的内容目录继续在断言里「存在」。`.astro/` 缓存保留——它只是加速，
- * 不影响产物清单。
- *
- * ⚠️ 这一步**不能**清 `/src/content/notes/` 下的探针：那是断言六正在用的临时条目，
- * 不是产物。探针由 `notes-roundtrip.mjs` 自己负责清理（它在 `finally` 里删）。
- */
-rmSync(DIST, { recursive: true, force: true });
+  console.log('正在构建（npm run build）…\n');
+  const build = runBuild();
 
-console.log('正在构建（npm run build）…\n');
-const build = runBuild();
+  // ── 断言一：构建退出码非零即失败 ──────────────────────────────────
+  assertion(1);
+  const buildOk = check(
+    build.status === 0,
+    `构建退出码是 ${build.status}（非零即失败；本机实测失败时可能是 3221226505 这类值，` +
+      `所以脚本只判「是不是非零」，不判「等于 1」）。\n${indent(build.output)}`,
+  );
 
-// ── 断言一：构建退出码非零即失败 ────────────────────────────────────
-assertion(1);
-const buildOk = check(
-  build.status === 0,
-  `构建退出码是 ${build.status}（非零即失败；本机实测失败时可能是 3221226505 这类值，` +
-    `所以脚本只判「是不是非零」，不判「等于 1」）。\n${indent(build.output)}`,
-);
+  /*
+   * 构建失败就到此为止，不往下跑。
+   *
+   * 这不是为了省事，是为了**不把根因淹掉**：断言四、五、七、八全都读 `dist/`，
+   * 构建一失败它们必然跟着红，于是输出里会出现「0 张图片，低于下限 4」「dist/ 里
+   * 一个 html 都没有」这类**衍生症状**。读的人会先去查图片、查输出目录，而真正的
+   * 原因（比如某篇论文漏了必填字段）只出现在断言一的那段构建日志里。
+   *
+   * 反向实测确认过这个失败形态：注入「论文漏 title_en」时，不断言短路的话会有
+   * 五条断言同时变红，其中四条是假的。一条故障只该有一条断言在说话。
+   *
+   * 断言二、三读的是构建日志，本来在失败时也有内容——但断言一失败时已经把整段日志
+   * 原样打印出来了，再让它们基于半截日志下判断只会添乱。
+   */
+  if (!buildOk) {
+    // 只有断言一有名有姓，其余七条连执行都没有，所以这里直接收场。
+    // `process.exit()` 会触发锁模块注册的 `process.on('exit')`，锁照放。
+    process.exit(report() > 0 ? 1 : 0);
+  }
 
-/*
- * 构建失败就到此为止，不往下跑。
- *
- * 这不是为了省事，是为了**不把根因淹掉**：断言四、五、七、八全都读 `dist/`，
- * 构建一失败它们必然跟着红，于是输出里会出现「0 张图片，低于下限 4」「dist/ 里
- * 一个 html 都没有」这类**衍生症状**。读的人会先去查图片、查输出目录，而真正的
- * 原因（比如某篇论文漏了必填字段）只出现在断言一的那段构建日志里。
- *
- * 反向实测确认过这个失败形态：注入「论文漏 title_en」时，不断言短路的话会有
- * 五条断言同时变红，其中四条是假的。一条故障只该有一条断言在说话。
- *
- * 断言二、三读的是构建日志，本来在失败时也有内容——但断言一失败时已经把整段日志
- * 原样打印出来了，再让它们基于半截日志下判断只会添乱。
- */
-if (!buildOk) {
-  // 只有断言一有名有姓，其余七条连执行都没有，所以这里直接收场。
-  process.exit(report() > 0 ? 1 : 0);
-}
+  // ── 断言二：构建输出无错误级别日志 ────────────────────────────────
+  assertion(2);
+  const errorLines = build.output.split(/\r?\n/).filter((line) => line.includes('[ERROR]'));
+  check(
+    errorLines.length === 0,
+    `构建输出里出现了 ${errorLines.length} 行 [ERROR]：\n${indent(errorLines.join('\n'))}`,
+  );
 
-// ── 断言二：构建输出无错误级别日志 ──────────────────────────────────
-assertion(2);
-const errorLines = build.output.split(/\r?\n/).filter((line) => line.includes('[ERROR]'));
-check(
-  errorLines.length === 0,
-  `构建输出里出现了 ${errorLines.length} 行 [ERROR]：\n${indent(errorLines.join('\n'))}`,
-);
+  // ── 断言三：警告走白名单 ──────────────────────────────────────────
+  assertion(3);
+  checkWarnings(build.output);
 
-// ── 断言三：警告走白名单 ────────────────────────────────────────────
-assertion(3);
-checkWarnings(build.output);
+  // ── 断言四：路由产物逐个存在 ──────────────────────────────────────
+  assertion(4);
+  checkRouteProducts();
 
-// ── 断言四：路由产物逐个存在 ────────────────────────────────────────
-assertion(4);
-checkRouteProducts();
+  // ── 断言五：分享目录下不该有凭空生成的详情页 ──────────────────────
+  assertion(5);
+  checkNotesDetailDirectories();
 
-// ── 断言五：分享目录下不该有凭空生成的详情页 ────────────────────────
-assertion(5);
-checkNotesDetailDirectories();
+  // ── 断言七：内部断链 ──────────────────────────────────────────────
+  assertion(7);
+  checkLinks();
 
-// ── 断言七：内部断链 ────────────────────────────────────────────────
-assertion(7);
-checkLinks();
+  // ── 断言八：图片 ──────────────────────────────────────────────────
+  assertion(8);
+  checkImages();
 
-// ── 断言八：图片 ────────────────────────────────────────────────────
-assertion(8);
-checkImages();
-
-// ── 断言六：分享详情页往返验证 ──────────────────────────────────────
-//
-// 放在最后跑：它自己要构建两次（塞入探针一次、删掉探针再一次），会把 `dist/`
-// 整个重建。前面几条断言只读 `dist/`，所以必须先跑完再让它动产物。
-assertion(6);
-runNotesRoundtrip();
+  // ── 断言六：分享详情页往返验证 ────────────────────────────────────
+  //
+  // 放在最后跑：它自己要构建两次（塞入探针一次、删掉探针再一次），会把 `dist/`
+  // 整个重建。前面几条断言只读 `dist/`，所以必须先跑完再让它动产物。
+  assertion(6);
+  runNotesRoundtrip();
+});
 
 // ────────────────────────────── 汇总 ──────────────────────────────
 

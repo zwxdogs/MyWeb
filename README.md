@@ -49,7 +49,8 @@ npm run verify   # 一条命令验收：自己跑构建，再在 dist/ 上做 8 
 ├── scripts/
 │   ├── verify.mjs            npm run verify：8 条自动断言
 │   ├── warnings-whitelist.json   构建警告的白名单（按模式匹配，不按条数）
-│   └── notes-roundtrip.mjs   分享详情页的往返验证（verify 的断言六调用它）
+│   ├── notes-roundtrip.mjs   分享详情页的往返验证（verify 的断言六调用它）
+│   └── verify-lock.mjs       两个脚本共用的互斥锁（它们会抢同一个 dist/ 与探针目录）
 ├── docs/
 │   ├── design/站点设计稿.md   ← 字段契约、操作步骤、验收方式、范围边界
 │   ├── research/             建站调研与执行清单
