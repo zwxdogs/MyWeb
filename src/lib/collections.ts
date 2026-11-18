@@ -1,9 +1,11 @@
 import { getCollection, type CollectionEntry } from 'astro:content';
+import { assertNotesConsistent } from './notes-preflight';
 import { assertPapersConsistent } from './papers-preflight';
 import { assertProjectsConsistent } from './projects-preflight';
 
 type Paper = CollectionEntry<'papers'>;
 type Project = CollectionEntry<'projects'>;
+type Note = CollectionEntry<'notes'>;
 
 /**
  * 论文排序的唯一真相：年份降序 → 月份降序 → slug 升序。
@@ -67,4 +69,33 @@ export async function getSortedProjects(): Promise<Project[]> {
   const projects = await getCollection('projects');
   assertProjectsConsistent(projects);
   return sortProjects(projects);
+}
+
+/**
+ * 分享排序的唯一真相：日期降序 → slug 升序。
+ *
+ * **第三级键必须有**：同一天写两篇分享是很正常的事，没有 `slug` 这一级就退化成
+ * 依赖 `getCollection()` 的返回顺序，而那个顺序没有契约（设计稿 §6.2 专门点了这一条）。
+ * slug 在集合内强制唯一，所以永远有全序。
+ *
+ * 比较器的写法与 `sortProjects()` 逐字同构：日期用 `valueOf()`，并列时比 `entry.id`。
+ */
+export function sortNotes(entries: Note[]): Note[] {
+  return [...entries].sort((a, b) => {
+    const byDate = b.data.date.valueOf() - a.data.date.valueOf();
+    if (byDate !== 0) return byDate;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+}
+
+/**
+ * 分享的取数入口：**排序 + 预检**都从这里走。
+ *
+ * 首页分享栏、分享列表页、分享详情页都调它，因此三处拿到的是同一套顺序，
+ * 预检也因此在这三个路由各自单独构建时都会执行一次。
+ */
+export async function getSortedNotes(): Promise<Note[]> {
+  const notes = await getCollection('notes');
+  assertNotesConsistent(notes);
+  return sortNotes(notes);
 }

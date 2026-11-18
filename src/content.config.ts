@@ -141,8 +141,38 @@ const projects = defineCollection({
     }),
 });
 
+/**
+ * 分享：字段契约是四个集合里最简的一个，**只有 slug / title / date / 正文**。
+ *
+ * 三条字段的缺席是刻意的，每一条都有一个具体的理由（设计稿 §5.3）：
+ *
+ * - **不设 `summary`**：摘要只在需要时从正文首段自动截取（`lib/excerpt.ts`），
+ *   而且只用于 `<meta name="description">`。首页与列表页只显示「标题 + 日期」，
+ *   不显示摘要——这正是「不设 summary」能成立的前提。
+ * - **不设 `tags`**：标签的价值在能聚合，而站内明确不做标签归档页。只贴标签不给
+ *   归档入口，等于给读者一个点不动的线索。
+ * - **不设 `draft`**：内容在仓库里、提交即发布；真要留着不发，就不要提交。
+ *
+ * 正文不属于 schema 能校验的范围（glob loader 给的 body 不过 schema），
+ * 「正文非空」由 `lib/notes-preflight.ts` 显式断言——设计稿 §16 D2。
+ *
+ * 末尾的 `.strict()` 是本票的一处施工裁定，理由不是洁癖：验收判据要求
+ * 「分享不设摘要 / 标签 / 草稿字段」，而 zod 默认是**静默剥掉**未声明的键——
+ * 作者写了 `summary:` 或 `draft: true`，构建全绿、页面上什么都不发生。
+ * 那正是本 effort 要堵死的「写错不报错」，也让「不设」这三个字无从验证。
+ * 严格模式把多写的字段变成一条点名报错的构建失败。
+ */
 const notes = defineCollection({
   loader: glob({ base: './src/content/notes', pattern: '**/index.md' }),
+  schema: z
+    .object({
+      /** URL 段，发布后不可变；必须等于所在目录名（由预检保证）。 */
+      slug,
+      title: z.string().trim().min(1, 'title 不能为空——它是列表页与详情页唯一的标题'),
+      /** 排序依据 + 列表显示；必须带日，理由见 §5.5 与 `fullDate` 的注释。 */
+      date: fullDate,
+    })
+    .strict(),
 });
 
 const profile = defineCollection({

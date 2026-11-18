@@ -256,3 +256,47 @@ section {
   display: block;
   margin: 1.5rem 0;
 }
+
+/* ---------- 分享列表与详情 ---------- */
+
+.note-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 分享条目没有封面：只有一条标题和一行日期，所以不用 flex 横向排布，
+   靠 border-top 分行就够——列表里只有文字，不需要卡片骨架。 */
+.note-item {
+  padding: 1rem 0;
+  border-top: 1px solid var(--color-text);
+}
+
+.note-item:first-child {
+  border-top: 0;
+}
+
+.note-item-title {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.4;
+}
+
+.note-item-title a {
+  text-decoration: none;
+}
+
+.note-item-title a:hover {
+  text-decoration: underline;
+}
+
+.note-item-date {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.note-detail-date {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+}

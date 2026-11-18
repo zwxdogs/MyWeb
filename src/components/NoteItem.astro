@@ -1,0 +1,26 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import { formatDate } from '../lib/format-date';
+
+// 一篇分享在列表里的样子：**只有标题与日期**，没有摘要。
+//
+// 「不显示摘要」不是排版偏好，是「不设 summary 字段」能成立的前提（设计稿 §5.3 / §7.1）：
+// 首页与列表页一旦要显示摘要，就必须有个地方存它，而正文首段自动截取的结果不稳定，
+// 不该出现在列表里。摘要唯一的去处是详情页的 `<meta name="description">`。
+//
+// 首页分享栏与分享列表页共用这一个组件，避免两处各写一遍然后漂移。
+interface Props {
+  note: CollectionEntry<'notes'>;
+}
+
+const { note } = Astro.props;
+const { title, date } = note.data;
+const displayDate = formatDate(date);
+---
+
+<li class="note-item">
+  <h2 class="note-item-title">
+    <a href={`/notes/${note.id}/`}>{title}</a>
+  </h2>
+  <p class="note-item-date"><time datetime={displayDate}>{displayDate}</time></p>
+</li>

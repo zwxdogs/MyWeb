@@ -5,9 +5,17 @@ import '../styles/global.css';
 interface Props {
   /** 页面标题；会拼在站点标识后面。首页不传。 */
   title?: string;
+  /**
+   * 页面描述，渲染成 `<meta name="description">`。
+   *
+   * **传空串或不传时整项省略**——不输出一个内容为空的 description 标签。
+   * 这条对分享详情页是硬要求：分享没有 `summary` 字段，描述是从正文首段截来的，
+   * 而一篇只有标题与图片的正文截不出可用段落（设计稿 §10 第 6 条）。
+   */
+  description?: string;
 }
 
-const { title } = Astro.props;
+const { title, description } = Astro.props;
 
 // 四项导航只在这里定义一次。
 const navItems = [
@@ -31,6 +39,7 @@ const pageTitle = title ? `${title} · ${SITE_TITLE}` : SITE_TITLE;
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{pageTitle}</title>
+    {description && <meta name="description" content={description} />}
   </head>
   <body>
     <header class="site-header">

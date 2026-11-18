@@ -1,13 +1,28 @@
 ---
-import { getCollection } from 'astro:content';
+import { getSortedNotes } from '../../lib/collections';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import EmptyState from '../../components/EmptyState.astro';
+import NoteItem from '../../components/NoteItem.astro';
 
-// 骨架期只证明「能打开」与「空态说得出话」。列表条目、排序与摘要由 #13 补齐。
-const notes = await getCollection('notes');
+// 取数走 lib/collections 的同一个入口：排序（日期降序 → slug 升序）与预检都在那里，
+// 首页分享栏也调它，两处顺序不可能漂移。
+//
+// 骨架期这里是 0 条——这是本轮唯一一个「空着」的集合，所以它的空态与它的详情页模板
+// 分别靠 `暂无分享。` 与往返验证来证明（设计稿 §5.3、§14.1 断言五 / 断言六）。
+const notes = await getSortedNotes();
 ---
 
 <BaseLayout title="分享">
   <h1>分享</h1>
-  {notes.length === 0 ? <EmptyState label="分享" /> : <ul>{notes.map((entry) => <li>{entry.id}</li>)}</ul>}
+  {
+    notes.length === 0 ? (
+      <EmptyState label="分享" />
+    ) : (
+      <ul class="note-list">
+        {notes.map((note) => (
+          <NoteItem note={note} />
+        ))}
+      </ul>
+    )
+  }
 </BaseLayout>

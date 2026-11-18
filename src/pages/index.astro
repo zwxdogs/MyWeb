@@ -1,18 +1,18 @@
 ---
-import { getCollection } from 'astro:content';
-import { getSortedPapers, getSortedProjects } from '../lib/collections';
+import { getSortedNotes, getSortedPapers, getSortedProjects } from '../lib/collections';
 import { SITE_TITLE } from '../consts';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import EmptyState from '../components/EmptyState.astro';
+import NoteItem from '../components/NoteItem.astro';
 import PaperItem from '../components/PaperItem.astro';
 import ProjectItem from '../components/ProjectItem.astro';
 
-// 首页的论文栏、项目栏与各自的列表页共用同一个取数入口（lib/collections），
+// 首页的论文栏、项目栏、分享栏与各自的列表页共用同一个取数入口（lib/collections），
 // 排序与预检都在那里。取前 3 条、「查看全部 →」与个人介绍由 #14 组装；
-// 本票只保证「同一套排序不是两个地方各写一遍」，所以这两栏现在就渲染真卡片。
+// 本票只保证「同一套排序不是两个地方各写一遍」，所以这三栏现在就渲染真卡片。
 const papers = await getSortedPapers();
 const projects = await getSortedProjects();
-const notes = await getCollection('notes');
+const notes = await getSortedNotes();
 ---
 
 <BaseLayout>
@@ -53,6 +53,23 @@ const notes = await getCollection('notes');
 
   <section>
     <h2>分享</h2>
-    {notes.length === 0 ? <EmptyState label="分享" /> : <ul>{notes.map((entry) => <li>{entry.id}</li>)}</ul>}
+    {
+      /*
+        分享栏与列表页共用 NoteItem 与同一套排序（日期降序 → slug 升序）。
+        卡片只显示标题与日期，不显示摘要——摘要只进详情页的描述元信息（#13）。
+        骨架期这里是 0 条，所以渲染的是「暂无分享。」。
+      */
+    }
+    {
+      notes.length === 0 ? (
+        <EmptyState label="分享" />
+      ) : (
+        <ul class="note-list">
+          {notes.map((note) => (
+            <NoteItem note={note} />
+          ))}
+        </ul>
+      )
+    }
   </section>
 </BaseLayout>
