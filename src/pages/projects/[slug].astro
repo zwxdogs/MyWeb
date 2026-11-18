@@ -1,0 +1,62 @@
+---
+import { Image } from 'astro:assets';
+import { render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { getSortedProjects } from '../../lib/collections';
+import { formatDate } from '../../lib/format-date';
+
+// 详情页同样走 lib/collections 的取数入口——预检因此在这个路由单独构建时也会执行。
+export async function getStaticPaths() {
+  const projects = await getSortedProjects();
+  return projects.map((project) => ({ params: { slug: project.id }, props: { project } }));
+}
+
+const { project } = Astro.props;
+const { name, summary, date, stack, shots, repo, demo } = project.data;
+const displayDate = formatDate(date);
+
+const { Content } = await render(project);
+---
+
+<BaseLayout title={name}>
+  <article class="project-detail">
+    <header>
+      <h1>{name}</h1>
+      <p class="project-detail-date"><time datetime={displayDate}>{displayDate}</time></p>
+    </header>
+
+    <p class="project-detail-summary">{summary}</p>
+
+    <p class="project-detail-stack">
+      <strong>技术栈：</strong>{stack.join('、')}
+    </p>
+
+    {
+      /* 只渲染填了的链接：没填就整项不出现，不渲染空链接或灰链接（设计稿 §5.2）。 */
+    }
+    {
+      (repo || demo) && (
+        <ul class="project-detail-links">
+          {repo && (
+            <li>
+              <a href={repo} rel="noopener">代码仓库</a>
+            </li>
+          )}
+          {demo && (
+            <li>
+              <a href={demo} rel="noopener">在线演示</a>
+            </li>
+          )}
+        </ul>
+      )
+    }
+
+    <section class="project-detail-shots" aria-label="截图">
+      {shots.map((shot) => <Image src={shot.src} alt={shot.alt} loading="lazy" />)}
+    </section>
+
+    <div class="project-detail-body"><Content /></div>
+  </article>
+
+  <p class="back-link"><a href="/projects/">← 回到项目列表</a></p>
+</BaseLayout>

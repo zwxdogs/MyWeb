@@ -1,15 +1,17 @@
 ---
 import { getCollection } from 'astro:content';
-import { getSortedPapers } from '../lib/collections';
+import { getSortedPapers, getSortedProjects } from '../lib/collections';
 import { SITE_TITLE } from '../consts';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import EmptyState from '../components/EmptyState.astro';
 import PaperItem from '../components/PaperItem.astro';
+import ProjectItem from '../components/ProjectItem.astro';
 
-// 首页的论文栏与论文列表页共用同一个取数入口（lib/collections），排序与预检都在那里。
-// 取前 3 条、「查看全部 →」与个人介绍由 #14 组装；本票只保证「同一套排序不是两个地方
-// 各写一遍」，所以这一栏现在就渲染真卡片，而不是条目标识。
-const papers = await getSortedPapers();const projects = await getCollection('projects');
+// 首页的论文栏、项目栏与各自的列表页共用同一个取数入口（lib/collections），
+// 排序与预检都在那里。取前 3 条、「查看全部 →」与个人介绍由 #14 组装；
+// 本票只保证「同一套排序不是两个地方各写一遍」，所以这两栏现在就渲染真卡片。
+const papers = await getSortedPapers();
+const projects = await getSortedProjects();
 const notes = await getCollection('notes');
 ---
 
@@ -30,7 +32,23 @@ const notes = await getCollection('notes');
 
   <section>
     <h2>项目</h2>
-    {projects.length === 0 ? <EmptyState label="项目" /> : <ul>{projects.map((entry) => <li>{entry.id}</li>)}</ul>}
+    {
+      /*
+        项目栏与列表页共用 ProjectItem 与同一套排序；取前 3 条与「查看全部 →」
+        留给 #14，所以这里先渲染全部。
+      */
+    }
+    {
+      projects.length === 0 ? (
+        <EmptyState label="项目" />
+      ) : (
+        <ul class="project-list">
+          {projects.map((project) => (
+            <ProjectItem project={project} />
+          ))}
+        </ul>
+      )
+    }
   </section>
 
   <section>

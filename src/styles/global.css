@@ -108,15 +108,17 @@ section {
   min-width: 0;
 }
 
-/* ---------- 论文列表：一条 = 封面 + 中文标题（主）+ 英文原名（次）+ venue ---------- */
+/* ---------- 论文 / 项目列表共用骨架：一条 = 封面 + 标题 + 副信息 ---------- */
 
-.paper-list {
+.paper-list,
+.project-list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.paper-item {
+.paper-item,
+.project-item {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem 1rem;
@@ -125,34 +127,40 @@ section {
   border-top: 1px solid var(--color-text);
 }
 
-.paper-item:first-child {
+.paper-item:first-child,
+.project-item:first-child {
   border-top: 0;
 }
 
-/* 封面宽度固定、不参与拉伸；没有配图时整块不渲染，也不留白。
+/* 封面宽度固定、不参与拉伸；论文没有配图时整块不渲染，也不留白。
    封面本身不是链接（见 PaperItem.astro 的注释）：导航由标题承担，
    图片只承担替代文字，所以这里只管尺寸。 */
-.paper-cover {
+.paper-cover,
+.project-cover {
   flex: 0 0 7rem;
   max-width: 7rem;
 }
 
-.paper-item-body {
+.paper-item-body,
+.project-item-body {
   flex: 1 1 12rem;
   min-width: 0;
 }
 
-.paper-item-title {
+.paper-item-title,
+.project-item-title {
   margin: 0;
   font-size: 1.05rem;
   line-height: 1.4;
 }
 
-.paper-item-title a {
+.paper-item-title a,
+.project-item-title a {
   text-decoration: none;
 }
 
-.paper-item-title a:hover {
+.paper-item-title a:hover,
+.project-item-title a:hover {
   text-decoration: underline;
 }
 
@@ -189,13 +197,15 @@ section {
   vertical-align: 0.1em;
 }
 
-.paper-detail-links {
+.paper-detail-links,
+.project-detail-links {
   margin: 1rem 0;
   padding: 0;
   list-style: none;
 }
 
-.paper-detail-links li + li {
+.paper-detail-links li + li,
+.project-detail-links li + li {
   margin-top: 0.25rem;
 }
 
@@ -212,4 +222,37 @@ section {
 .back-link {
   margin-top: 2rem;
   font-size: 0.9rem;
+}
+
+/* ---------- 项目列表的专属行：日期与一句话简介（骨架与论文共用） ---------- */
+
+.project-item-date {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.project-item-summary {
+  margin: 0.25rem 0 0;
+  font-size: 0.95rem;
+}
+
+/* ---------- 项目详情 ---------- */
+
+.project-detail-date {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+}
+
+.project-detail-summary {
+  margin: 1rem 0;
+}
+
+.project-detail-stack {
+  margin: 1rem 0;
+}
+
+.project-detail-shots img {
+  display: block;
+  margin: 1.5rem 0;
 }

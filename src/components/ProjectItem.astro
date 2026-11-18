@@ -1,0 +1,33 @@
+---
+import { Image } from 'astro:assets';
+import type { CollectionEntry } from 'astro:content';
+import { formatDate } from '../lib/format-date';
+
+// 一个项目在列表里的样子：封面图（第一张截图）+ 名称 + 一句话简介。
+// 首页项目栏与项目列表页共用这一个组件，避免两处各写一遍然后漂移。
+//
+// 与 PaperItem 一样，封面**不包链接**：导航由标题承担，图片只承担替代文字，
+// 否则同一目标会被读屏读两遍。
+interface Props {
+  project: CollectionEntry<'projects'>;
+  /** 列表页显示日期；首页项目卡只放封面、名称、简介（设计稿 §7.1）。 */
+  showDate?: boolean;
+}
+
+const { project, showDate = false } = Astro.props;
+const { name, summary, date, shots } = project.data;
+// schema 的 shots.min(1) 保证第一张一定存在；这里不再写不可达的兜底分支。
+const cover = shots[0];
+const displayDate = showDate ? formatDate(date) : '';
+---
+
+<li class="project-item">
+  <Image class="project-cover" src={cover.src} alt={cover.alt} loading="lazy" />
+  <div class="project-item-body">
+    <h2 class="project-item-title">
+      <a href={`/projects/${project.id}/`}>{name}</a>
+    </h2>
+    {showDate && <p class="project-item-date"><time datetime={displayDate}>{displayDate}</time></p>}
+    <p class="project-item-summary">{summary}</p>
+  </div>
+</li>

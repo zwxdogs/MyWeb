@@ -1,7 +1,9 @@
 import { getCollection, type CollectionEntry } from 'astro:content';
 import { assertPapersConsistent } from './papers-preflight';
+import { assertProjectsConsistent } from './projects-preflight';
 
 type Paper = CollectionEntry<'papers'>;
+type Project = CollectionEntry<'projects'>;
 
 /**
  * 论文排序的唯一真相：年份降序 → 月份降序 → slug 升序。
@@ -36,4 +38,33 @@ export async function getSortedPapers(): Promise<Paper[]> {
   const papers = await getCollection('papers');
   assertPapersConsistent(papers);
   return sortPapers(papers);
+}
+
+/**
+ * 项目排序的唯一真相：日期降序 → slug 升序。
+ *
+ * 第二级键不能省：同一天做的两个项目，没有第三级就退化成依赖 `getCollection()`
+ * 的返回顺序，而那个顺序没有契约。slug 在集合内强制唯一，所以永远有全序。
+ *
+ * 日期比较用 `valueOf()`（内部是 Date 对象，来自 §5.5 的收窄写法）；
+ * 比较器里一律用 `entry.id`，理由同 `sortPapers()`。
+ */
+export function sortProjects(entries: Project[]): Project[] {
+  return [...entries].sort((a, b) => {
+    const byDate = b.data.date.valueOf() - a.data.date.valueOf();
+    if (byDate !== 0) return byDate;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+}
+
+/**
+ * 项目的取数入口：**排序 + 预检**都从这里走。
+ *
+ * 首页项目栏与项目列表页、详情页都调它，因此拿到的是同一套顺序，预检也在每个
+ * 路由单独构建时各执行一次。
+ */
+export async function getSortedProjects(): Promise<Project[]> {
+  const projects = await getCollection('projects');
+  assertProjectsConsistent(projects);
+  return sortProjects(projects);
 }

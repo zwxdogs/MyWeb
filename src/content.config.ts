@@ -39,6 +39,24 @@ const authors = z
     message: 'authors 里 me: true 必须恰好出现一次（0 次会不知道你是谁，2 次会不知道宣传谁）',
   });
 
+/**
+ * 只接受「必须带日」的日期。`projects` 先用；`notes` 补 schema 时直接复用。
+ *
+ * 为什么不能直接用 `z.coerce.date()`：YAML 会把 `date: 2026-05-18` 解析成 Date，
+ * 而 `2026-05` 是字符串；`z.coerce.date()` 会把它悄悄补成 5 月 1 日，构建成功但日期错了。
+ * 这里的做法是：字符串必须长得像 `YYYY-MM-DD`，否则原样交给 `z.date()` 去拒绝。
+ *
+ * `new Date(`${v}T00:00:00Z`)` 而不是 `new Date(v)`：后者在部分运行时按本地时区解析，
+ * 会让同一天的日期在不同机器上差一天。
+ */
+const fullDate = z.preprocess(
+  (value) =>
+    typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+      ? new Date(`${value}T00:00:00Z`)
+      : value,
+  z.date(),
+);
+
 const papers = defineCollection({
   loader: glob({ base: './src/content/papers', pattern: '**/index.md' }),
   schema: ({ image }) =>
@@ -85,8 +103,42 @@ const papers = defineCollection({
     }),
 });
 
+/**
+ * 项目：一个文件夹 = 一个项目，截图放在同目录。
+ *
+ * 字段契约见设计稿 §5.2。这里只管结构不变量：必填缺失、日期不完整、
+ * 技术栈为空、没有截图、替代文字为空都构建失败；`repo` / `demo` 不填是合法的，
+ * 模板会把对应链接整项省掉，而不是渲染一个空链接。
+ */
 const projects = defineCollection({
   loader: glob({ base: './src/content/projects', pattern: '**/index.md' }),
+  schema: ({ image }) =>
+    z.object({
+      /** URL 段，发布后不可变；必须等于所在目录名（由预检保证）。 */
+      slug,
+      name: z.string().trim().min(1, 'name 不能为空'),
+      /** 首页与列表页只显示这一句，缺了无法排版。 */
+      summary: z.string().trim().min(1, 'summary 不能为空——列表页与首页只显示这一句'),
+      /** 排序依据 + 列表显示；必须带日。 */
+      date: fullDate,
+      /** 详情页技术栈行；元素写产品原名大小写。 */
+      stack: z
+        .array(z.string().trim().min(1, 'stack 的每一项都不能为空'))
+        .min(1, 'stack 至少要有 1 项——技术栈是详情页的一行，空数组等于没填'),
+      /** 第一张即封面，详情页按填写顺序全列；alt 兼作替代文字。 */
+      shots: z
+        .array(
+          z.object({
+            src: image(),
+            alt: z.string().trim().min(1, '截图替代文字不能为空——它同时是图片的 alt'),
+          }),
+        )
+        .min(1, 'shots 至少要有 1 张截图——第一张作封面，一张都没有就取不到封面'),
+      /** 有仓库时渲染链接；不填合法，整项不出现。 */
+      repo: z.url('repo 必须是完整 URL，例如 https://github.com/zwxdogs/desktop-todo').optional(),
+      /** 有演示地址时渲染链接；不填合法，整项不出现。 */
+      demo: z.url('demo 必须是完整 URL，例如 https://demo.example.com').optional(),
+    }),
 });
 
 const notes = defineCollection({
