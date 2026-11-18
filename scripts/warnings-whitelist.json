@@ -1,0 +1,43 @@
+{
+  "$comment": [
+    "构建警告的白名单。npm run verify 的断言三读这个文件。",
+    "",
+    "为什么是白名单而不是「警告为零」：空集合有两类警告消不掉（glob-loader 的",
+    "「No files found matching」与 content 的「does not exist or is empty」），",
+    "它们是上游行为，不是本仓库写错了。「警告为零」是永远打不上的勾。",
+    "",
+    "为什么按模式匹配、不按条数：「[content] ... does not exist or is empty」这条",
+    "的出现次数随「哪些页面在这次构建里取了数」变化，按条数写成的断言会随页面数量、",
+    "渲染顺序变化而误报。设计稿 §17 已经为此踩过一次（profile 从空集合变成非空集合）。",
+    "",
+    "matchers 的形状：",
+    "  match.label   可选。Astro logger 的标签，即日志行里第二个方括号的内容。",
+    "  match.text    必填。该行消息里必须逐字出现的子串。",
+    "  reason        必填。为什么这一条可以留。",
+    "",
+    "三条规则：",
+    "  1. forbidden 先查。命中任何一条就是失败，不论它是否也命中 allowed。",
+    "  2. 每一条真实出现的 [WARN] 必须命中至少一条 allowed，否则失败。",
+    "  3. allowed 里没有被用到的条目不算失败——集合一非空，对应警告自然消失，",
+    "     白名单不该因此反过来把脚本弄红。"
+  ],
+  "forbidden": [
+    {
+      "id": "missing-base-directory",
+      "match": { "text": "The base directory" },
+      "reason": "集合目录整个不见了。空目录不被 git 跟踪，src/content/<集合>/.gitkeep 就是为它存在的：新克隆之后少了这个占位文件，这条警告就会出现。它比「目录存在但为空」严重得多——那是集合没内容，这是集合的容器丢了。"
+    }
+  ],
+  "allowed": [
+    {
+      "id": "empty-collection-glob-loader",
+      "match": { "label": "glob-loader", "text": "No files found matching" },
+      "reason": "集合目录存在但没有 index.md。骨架期分享集合刻意是空的，这条必然出现。作者加进第一篇分享，它就自己消失。"
+    },
+    {
+      "id": "empty-collection-content-store",
+      "match": { "label": "content", "text": "does not exist or is empty" },
+      "reason": "内容 data store 里没有这个集合。与上一条同源，但来自另一处（content/runtime.js 的 getCollection），所以必须单独放行。注意它的条数会随「哪些页面取了数」变化，只能按模式匹配。"
+    }
+  ]
+}
