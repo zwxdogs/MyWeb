@@ -25,7 +25,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -44,6 +44,50 @@ const WHITELIST_FILE = join(ROOT, 'scripts', 'warnings-whitelist.json');
  * 图片真的消失时（文件被误删、`figures` 被清空），这个下限会立刻跌破。
  */
 const MIN_IMAGES = 4;
+
+/**
+ * 互斥锁：同一时刻只允许一个 `verify` 在跑。
+ *
+ * 这不是预防性洁癖，是有实测证据的：评审时我和一个子代理几乎同时各跑了一次
+ * `npm run verify`，两次运行抢同一个 `dist/` 与同一个探针目录，结果输出里出现
+ * 三条互相矛盾的失败——
+ *
+ * - 断言4「内容目录 notes/roundtrip-probe 存在，但没有详情页产物」；
+ * - 断言5「磁盘上有 1 条分享没有对应的详情页：roundtrip-probe」；
+ * - 断言6「删除探针后构建失败（退出码 3221226505）」。
+ *
+ * 三条都不是真的。真正发生的是：另一次运行在断言四读盘与断言六删探针之间，
+ * 把探针塞了进来又删掉。**一个验收脚本被并发调用时给出假红，比它不检查更危险**
+ * ——人会去查一个不存在的缺陷。
+ *
+ * 锁就是 `dist/` 下的一个文件，`wx` 标志保证「不存在才创建」是原子的。进程
+ * 异常退出会留下它，所以在报错信息里直接告诉人怎么清。
+ */
+const LOCK_FILE = join(DIST, '..', '.verify.lock');
+
+function acquireLock() {
+  try {
+    writeFileSync(LOCK_FILE, `${process.pid}\n`, { flag: 'wx' });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    let holder = '';
+    try {
+      holder = readFileSync(LOCK_FILE, 'utf8').trim();
+    } catch {
+      // 锁文件读不到就按「有人占着」处理，不猜。
+    }
+    console.error(
+      `[npm run verify] 另一次 verify 正在跑（持有者 pid=${holder || '未知'}）。\n` +
+        `它和这次会抢同一个 dist/ 与同一个分享探针目录，两边都会给出假的失败。\n` +
+        `等它跑完再试；如果确认没有别的进程在跑（上次异常中断），删掉 ${LOCK_FILE} 再重试。`,
+    );
+    process.exit(1);
+  }
+}
+
+function releaseLock() {
+  rmSync(LOCK_FILE, { force: true });
+}
 
 const problemsByAssertion = new Map();
 let currentAssertion = null;
@@ -126,10 +170,23 @@ function detailDirectories(productDirectory) {
 
 // ────────────────────────────── 主流程 ──────────────────────────────
 
+// 先拿锁再动 dist/：并发运行的危害正是在「读盘与写盘交错」那一段。
+acquireLock();
+
+/*
+ * 无论从哪条路径退出（正常收场、断言一短路、断言六里子进程抛错），锁都要放掉。
+ * 用 `process.on('exit')` 而不是在每条 return 前手动释放：这个文件有两条提前
+ * `process.exit()` 的出路，靠人记住「这里也要放锁」迟早漏一处。
+ */
+process.on('exit', releaseLock);
+
 /**
  * 先清掉 `dist/`：断言四、五判的是「这次构建产出了什么」，留着上一次的产物会让
  * 一个已经删掉的内容目录继续在断言里「存在」。`.astro/` 缓存保留——它只是加速，
  * 不影响产物清单。
+ *
+ * ⚠️ 这一步**不能**清 `/src/content/notes/` 下的探针：那是断言六正在用的临时条目，
+ * 不是产物。探针由 `notes-roundtrip.mjs` 自己负责清理（它在 `finally` 里删）。
  */
 rmSync(DIST, { recursive: true, force: true });
 
@@ -523,7 +580,7 @@ function isInternalReference(value) {
  * 为什么不只试一种：目录式 URL 是 Astro 的默认产物形态（设计稿 §3.2），但站内
  * 链接可能写成 `/papers/` `/papers` `/papers/index.html` 三种形态，而**三种都能
  * 通**——尾斜杠到底怎么规范化由托管平台决定（§16 A1 已移交）。所以这里按
- * 「目录式 → `.html` → 原样」的顺序逐个试，命中一个就算存在。
+ * 「原样 → `.html` → 目录式」的顺序逐个试，命中一个就算存在。
  *
  * 相对路径（`./x.webp`、`../y/`）以引用所在页面的目录为基准，与浏览器一致。
  */
@@ -531,9 +588,22 @@ function resolveReference(value, fromPage) {
   const pathname = value.split('#')[0].split('?')[0];
   if (pathname === '') return null;
 
+  /*
+   * 相对路径要**相对产物根**再拼 `dist/`，不能相对绝对磁盘路径。
+   *
+   * 这里踩过一次：早先写成 `join(relative(dirname(fromPage)), pathname)`，
+   * `relative()` 返回的是 `dist/papers/foo/index.html` 这种**含 `dist/` 前缀**的
+   * 仓库根相对路径，拼出来的 base 已经带了 `dist/`，最后再 `join(DIST, …)` 就
+   * 变成 `dist/dist/papers/foo/…`——相对链接一律误报断链。
+   *
+   * 当时没暴露，是因为 Astro 产的站内链接全是绝对路径（`/papers/`、`/_astro/…`）。
+   * 但只要有人在 Markdown 正文里写一张 `![](../x.webp)`，这条就会开始误报。
+   * 所以先剥掉 `dist/` 前缀，让 base 与 `pathname` 处在同一个坐标系（产物根）。
+   */
+  const productRelativePage = relative(fromPage).replace(/^dist\//, '');
   const absolute = pathname.startsWith('/')
     ? pathname
-    : `/${join(relative(dirname(fromPage)), pathname)}`.replace(/\\/g, '/');
+    : `/${join(dirname(productRelativePage), pathname)}`.replace(/\\/g, '/');
 
   // 用 URL 归一 `..` 与 `.` 段；base 只是占位，取值不参与结果。
   let normalized;

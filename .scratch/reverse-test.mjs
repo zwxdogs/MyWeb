@@ -222,6 +222,35 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     },
     revert: () => restore(paths.paperTemplate),
   },
+  {
+    /*
+     * K 是「相对路径解析正确」的**回归用例**，它是唯一一个预期全绿的用例。
+     *
+     * 早先 resolveReference() 对相对路径会拼出 `dist/dist/…`，于是所有相对引用
+     * 都被判成断链。当时没暴露，因为 Astro 产的站内链接全是绝对路径（`/papers/`、
+     * `/_astro/…`），相对路径一次都没被走到。
+     *
+     * 所以这个用例往 404 页塞一条**指向真实文件**的相对链接。解析对了它就该绿；
+     * 一旦 dist/dist 那个 bug 回来，断言七会立刻红 —— 这就是它的判别力。
+     * 用反例（塞坏链）测不出这件事：坏链在两种实现下都会红。
+     */
+    name: 'K 正确的相对链接必须保持全绿（dist/dist 回归）',
+    expect: [],
+    mutate() {
+      stash(paths.notFound);
+      const file = join(ROOT, paths.notFound);
+      writeFileSync(
+        file,
+        readFileSync(file, 'utf8').replace(
+          '<p><a href="/">回到首页</a></p>',
+          // 404.html 在产物根，`./` 就是 dist/ 本身；指向真实的首页产物。
+          '<p><a href="/">回到首页</a><a href="./">相对回首页</a><a href="./papers/">相对去论文</a></p>',
+        ),
+        'utf8',
+      );
+    },
+    revert: () => restore(paths.notFound),
+  },
 ];
 
 const results = [];
