@@ -37,11 +37,19 @@ const WHITELIST_FILE = join(ROOT, 'scripts', 'warnings-whitelist.json');
 /**
  * 页面里 `<img>` 数量的下限（设计稿 §14.1 断言八）。
  *
- * 为什么是 4：骨架期的真实图片一共 4 张——两篇论文的 3 张原图（其中一篇闭源无图，
- * 见 §0.5 修正 4）加一个项目的 1 张截图。这个数字是**内容决定的**，不是随手取的
- * 门槛。它是下限不是等号：首页与列表页会复用同一张封面，页数变多时数量只增不减。
+ * 为什么是 4：这是**内容决定的**门槛，不是随手取的数字。骨架期的账是这样：
  *
- * 图片真的消失时（文件被误删、`figures` 被清空），这个下限会立刻跌破。
+ * - 源图一共 **3 张**：`mhd-mixed-convection-dcll-blanket` 2 张原图，
+ *   `desktop-todo` 1 张截图。第二篇论文 `reverse-buoyancy-pbli-dcll-blanket`
+ *   是闭源期刊，拿不到转载授权，按 §0.5 修正 4 允许 0 张图。
+ * - 产物里 `<img>` 一共 **7 个**：首页取三栏封面（论文 2 + 项目 1）、
+ *   两张列表页各 1（论文列表取每篇的封面，闭源那篇无图不占位）、
+ *   论文详情页 2、项目详情页 1。
+ *
+ * 所以 4 落在「7 个实际产物」和「3 张源图」之间：它不假设某个页面渲染几次，
+ * 只要求页面里确实还有图。**这是下限不是等号**——内容变多时它只增不减。
+ *
+ * 图片真的消失时（源文件被误删、`figures` 被清空），这个下限会立刻跌破。
  */
 const MIN_IMAGES = 4;
 
@@ -49,7 +57,7 @@ const MIN_IMAGES = 4;
  * 互斥锁：同一时刻只允许一个 `verify` 在跑。
  *
  * 这不是预防性洁癖，是有实测证据的：评审时我和一个子代理几乎同时各跑了一次
- * `npm run verify`，两次运行抢同一个 `dist/` 与同一个探针目录，结果输出里出现
+ * `npm run verify`，两次运行抢同一个 `dist/` 与同一个分享探针目录，结果输出里出现
  * 三条互相矛盾的失败——
  *
  * - 断言4「内容目录 notes/roundtrip-probe 存在，但没有详情页产物」；
@@ -60,10 +68,14 @@ const MIN_IMAGES = 4;
  * 把探针塞了进来又删掉。**一个验收脚本被并发调用时给出假红，比它不检查更危险**
  * ——人会去查一个不存在的缺陷。
  *
- * 锁就是 `dist/` 下的一个文件，`wx` 标志保证「不存在才创建」是原子的。进程
- * 异常退出会留下它，所以在报错信息里直接告诉人怎么清。
+ * 锁文件放**仓库根**，不放 `dist/` 里：`dist/` 每轮都会被整个删掉重建，锁要是住在
+ * 里面，会在 `rmSync(DIST)` 那一刻把自己抹掉，等于没有锁。路径就是
+ * `<仓库根>/.verify.lock`（`join(DIST, '..')` 只是从 `DIST` 这个已知常量反推仓库根）。
+ *
+ * `wx` 标志保证「不存在才创建」是原子的——两个进程同时抢，只有一个能成功。
+ * 进程被强杀时会留下陈旧的锁，所以报错信息里直接告诉人怎么清。
  */
-const LOCK_FILE = join(DIST, '..', '.verify.lock');
+const LOCK_FILE = join(ROOT, '.verify.lock');
 
 function acquireLock() {
   try {
@@ -89,20 +101,62 @@ function releaseLock() {
   rmSync(LOCK_FILE, { force: true });
 }
 
+/**
+ * 断言清单。**这是唯一一处定义「一共几条」的地方**。
+ *
+ * 编号不是按运行顺序排的：断言六（往返验证）必须最后跑（它自己要构建两次、会把
+ * `dist/` 整个重建），其余六条按自然顺序跑。所以这里存的是编号与标题，运行顺序
+ * 由主流程那一串 `assertion()` 调用决定。
+ *
+ * 加第 9 条断言时要改的只有两处：这个数组，以及主流程里加一次 `assertion()` 调用。
+ * 进度前缀 `[n/8]`、汇总的遍历、失败文案里的「8 条」全部由这里推出来。
+ */
+const ASSERTIONS = [
+  { number: 1, title: '构建退出码非零即失败（不断言具体是 1）' },
+  { number: 2, title: '构建输出里不出现 [ERROR]' },
+  { number: 3, title: '警告走白名单（空集合那两条放行，其余一律失败）' },
+  { number: 4, title: '各条路由对应的产物文件逐个存在' },
+  {
+    number: 5,
+    title: 'dist/notes/ 的详情目录与磁盘上的分享条目一一对应（0 条时一个都不许有）',
+  },
+  { number: 6, title: '分享详情页往返验证通过（塞入 → 断言真实标题进产物 → 删除 → 再构建干净）' },
+  { number: 7, title: '扫描全部产物的链接与资源引用，逐个断言目标存在' },
+  { number: 8, title: `页面里的图片数量达到下限（≥ ${MIN_IMAGES}），且引用的源文件存在于内容目录` },
+];
+
+const TOTAL = ASSERTIONS.length;
+
+/** 按编号查标题，保证 `assertion()` 的标题与清单是同一条，不会两处各写一遍。 */
+function titleOf(number) {
+  const found = ASSERTIONS.find((entry) => entry.number === number);
+  if (!found) throw new Error(`verify.mjs 自身有 bug：断言 ${number} 不在 ASSERTIONS 清单里。`);
+  return found.title;
+}
+
 const problemsByAssertion = new Map();
 let currentAssertion = null;
 
 /** 开一条断言。所有 `check()` 的结果都记到这条断言名下。 */
-function assertion(number, title) {
-  currentAssertion = { number, title, problems: [] };
+function assertion(number) {
+  currentAssertion = { number, title: titleOf(number), problems: [] };
   problemsByAssertion.set(number, currentAssertion);
-  console.log(`[${number}/8] ${title} … 执行中`);
+  console.log(`[${number}/${TOTAL}] ${currentAssertion.title} … 执行中`);
   return currentAssertion;
 }
 
-/** 收下一条失败，不中断——一次跑完把该报的都报出来。 */
+/**
+ * 收下一条失败，不中断——一次跑完把该报的都报出来。
+ *
+ * `currentAssertion` 为 `null` 时**不能静默丢弃**：那说明某处 `check()` 被调在
+ * `assertion()` 之外，是脚本自己的 bug。丢掉它的后果是「有一条检查其实没跑，
+ * 而汇总里报全绿」——正好是这个脚本存在的反面。所以这里直接抛。
+ */
 function check(ok, message) {
-  if (!ok && currentAssertion) currentAssertion.problems.push(message);
+  if (currentAssertion === null) {
+    throw new Error(`verify.mjs 自身有 bug：check() 被调在 assertion() 之外。详情：${message}`);
+  }
+  if (!ok) currentAssertion.problems.push(message);
   return ok;
 }
 
@@ -194,7 +248,7 @@ console.log('正在构建（npm run build）…\n');
 const build = runBuild();
 
 // ── 断言一：构建退出码非零即失败 ────────────────────────────────────
-assertion(1, '构建退出码非零即失败（不断言具体是 1）');
+assertion(1);
 const buildOk = check(
   build.status === 0,
   `构建退出码是 ${build.status}（非零即失败；本机实测失败时可能是 3221226505 这类值，` +
@@ -221,7 +275,7 @@ if (!buildOk) {
 }
 
 // ── 断言二：构建输出无错误级别日志 ──────────────────────────────────
-assertion(2, '构建输出里不出现 [ERROR]');
+assertion(2);
 const errorLines = build.output.split(/\r?\n/).filter((line) => line.includes('[ERROR]'));
 check(
   errorLines.length === 0,
@@ -229,30 +283,30 @@ check(
 );
 
 // ── 断言三：警告走白名单 ────────────────────────────────────────────
-assertion(3, '警告走白名单（空集合那两条放行，其余一律失败）');
+assertion(3);
 checkWarnings(build.output);
 
 // ── 断言四：路由产物逐个存在 ────────────────────────────────────────
-assertion(4, '各条路由对应的产物文件逐个存在');
+assertion(4);
 checkRouteProducts();
 
 // ── 断言五：分享目录下不该有凭空生成的详情页 ────────────────────────
-assertion(5, 'dist/notes/ 的详情目录与磁盘上的分享条目一一对应（0 条时一个都不许有）');
+assertion(5);
 checkNotesDetailDirectories();
 
 // ── 断言七：内部断链 ────────────────────────────────────────────────
-assertion(7, '扫描全部产物的链接与资源引用，逐个断言目标存在');
+assertion(7);
 checkLinks();
 
 // ── 断言八：图片 ────────────────────────────────────────────────────
-assertion(8, `页面里的图片数量达到下限（≥ ${MIN_IMAGES}），且引用的源文件存在于内容目录`);
+assertion(8);
 checkImages();
 
 // ── 断言六：分享详情页往返验证 ──────────────────────────────────────
 //
 // 放在最后跑：它自己要构建两次（塞入探针一次、删掉探针再一次），会把 `dist/`
 // 整个重建。前面几条断言只读 `dist/`，所以必须先跑完再让它动产物。
-assertion(6, '分享详情页往返验证通过（塞入 → 断言真实标题进产物 → 删除 → 再构建干净）');
+assertion(6);
 runNotesRoundtrip();
 
 // ────────────────────────────── 汇总 ──────────────────────────────
@@ -266,25 +320,26 @@ runNotesRoundtrip();
 function report() {
   console.log('');
   let failed = 0;
-  for (const number of [1, 2, 3, 4, 5, 6, 7, 8]) {
+  // 按编号顺序报，不按运行顺序——断言六是最后跑的，但它该在自己那一行出现。
+  for (const { number, title } of ASSERTIONS) {
     const record = problemsByAssertion.get(number);
     if (!record) {
       console.log(`  – 断言${number}：未执行（构建失败，后续断言无意义）`);
       continue;
     }
     if (record.problems.length === 0) {
-      console.log(`  ✓ 断言${number}：${record.title}`);
+      console.log(`  ✓ 断言${number}：${title}`);
     } else {
       failed += 1;
-      console.log(`  ✗ 断言${number}：${record.title}`);
+      console.log(`  ✗ 断言${number}：${title}`);
       for (const problem of record.problems) console.log(indent(problem, '      '));
     }
   }
 
   if (failed > 0) {
-    console.error(`\n[npm run verify] 失败：8 条断言里有 ${failed} 条没过。`);
+    console.error(`\n[npm run verify] 失败：${TOTAL} 条断言里有 ${failed} 条没过。`);
   } else {
-    console.log('\n[npm run verify] 通过：8 条断言全绿。');
+    console.log(`\n[npm run verify] 通过：${TOTAL} 条断言全绿。`);
   }
   return failed;
 }
@@ -450,22 +505,17 @@ function checkLinks() {
     const html = readFileSync(page, 'utf8');
     for (const match of html.matchAll(/\b(href|src)="([^"]*)"/g)) {
       const [, attribute, rawValue] = match;
-      const value = decodeHtmlEntities(rawValue).trim();
-      if (!isInternalReference(value)) continue;
-
-      const target = resolveReference(value, page);
-      if (target === null) {
+      const verdict = locateReference(rawValue, page);
+      if (verdict.kind === 'external') continue;
+      if (verdict.kind === 'unresolvable') {
         broken.push(`${relative(page)} 的 ${attribute}="${rawValue}" 解析不出目标路径`);
-        continue;
+      } else if (verdict.kind === 'missing') {
+        broken.push(
+          `${relative(page)} 的 ${attribute}="${rawValue}" 指向不存在的文件（试过 ${verdict.tried
+            .map((candidate) => relative(candidate))
+            .join('、')}）`,
+        );
       }
-      if (!target.every((candidate) => !isFile(candidate))) {
-        continue;
-      }
-      broken.push(
-        `${relative(page)} 的 ${attribute}="${rawValue}" 指向不存在的文件（试过 ${target
-          .map((candidate) => relative(candidate))
-          .join('、')}）`,
-      );
     }
 
     // 页内锚点：`href="#foo"` 要真有 id="foo"。这类断链不会被「文件存在」发现。
@@ -508,11 +558,11 @@ function checkImages() {
         missingBuilt.push(`${relative(page)} 里有一个 <img> 没有 src`);
         continue;
       }
-      const value = decodeHtmlEntities(src[1]);
-      if (!isInternalReference(value)) continue;
-      const candidates = resolveReference(value, page);
-      if (candidates === null || candidates.every((candidate) => !isFile(candidate))) {
-        missingBuilt.push(`${relative(page)} 的 <img src="${value}"> 找不到文件（图裂了）`);
+      const verdict = locateReference(src[1], page);
+      if (verdict.kind === 'missing') {
+        missingBuilt.push(`${relative(page)} 的 <img src="${src[1]}"> 找不到文件（图裂了）`);
+      } else if (verdict.kind === 'unresolvable') {
+        missingBuilt.push(`${relative(page)} 的 <img src="${src[1]}"> 解析不出目标路径`);
       }
     }
   }
@@ -572,6 +622,30 @@ function isInternalReference(value) {
   if (value === '' || value.startsWith('#')) return false;
   if (value.startsWith('//')) return false;
   return !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value);
+}
+
+/**
+ * 对一条引用下判断：它是外部的、解析不出、还是指向一个不存在的文件。
+ *
+ * 断言七（断链）与断言八（图片）都要做同一件事——「取引用、解码实体、判是否站内、
+ * 解析成候选路径、看有没有一个真的存在」。两处各写一遍迟早分叉，而且分叉的方式
+ * 会很难看：一边把 `&amp;` 解了、另一边没解，于是同一个链接在两条断言下得出不同结论。
+ * 所以收成这一个函数，两个调用点只负责把结论翻译成各自的报错措辞。
+ *
+ * 返回 `{ kind }`：
+ * - `external`：带 scheme（`https:` / `mailto:` …）、协议相对、纯锚点或空串——本站管不着；
+ * - `exists`：候选路径里至少有一个是真的文件；
+ * - `missing`：解析得出路径，但一个都不存在（带 `tried`，报错时列出来）；
+ * - `unresolvable`：连路径都解析不出来（畸形引用）。
+ */
+function locateReference(rawValue, fromPage) {
+  const value = decodeHtmlEntities(rawValue).trim();
+  if (!isInternalReference(value)) return { kind: 'external' };
+
+  const candidates = resolveReference(value, fromPage);
+  if (candidates === null) return { kind: 'unresolvable' };
+  if (candidates.some((candidate) => isFile(candidate))) return { kind: 'exists' };
+  return { kind: 'missing', tried: candidates };
 }
 
 /**
