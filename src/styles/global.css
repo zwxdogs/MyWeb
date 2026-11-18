@@ -97,6 +97,46 @@ a:focus-visible {
   margin: 0.5rem 0 0;
 }
 
+/* ---------- 首页：个人介绍与联系方式 ---------- */
+
+/* 介绍正文：一段自己写的 Markdown，段间距与正文一致即可，不额外加框。 */
+.profile-intro p {
+  margin: 0.75rem 0;
+}
+
+/* 联系方式栏：介绍下方与页脚各一次，同一组件，所以样式也只有这一处。
+   三项横排，窄屏自动换行（不靠媒体查询，靠 flex-wrap 就够了）。
+   `min-width: 0` 与 `.site-nav` 同一条理由：flex 子项默认不肯缩到内容宽度以下，
+   邮箱或 URL 一长，320 像素宽下就会把页面撑出横向滚动。 */
+.contact-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  min-width: 0;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+/* 页脚：只有一条联系方式栏，靠一条上边框与正文分开。 */
+.site-footer {
+  margin-top: 3rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-text);
+}
+
+.site-footer .contact-links {
+  margin: 0;
+}
+
+/* 「查看全部 →」只在该栏总数超过 HOME_LIMIT 时出现，条件由页面判断，
+   这里只管它长什么样。 */
+.view-all {
+  margin: 0.75rem 0 0;
+  font-size: 0.9rem;
+}
+
 /* 图片永远不超过容器宽度 —— 这是三档宽度无横向滚动的主要防线。 */
 img {
   max-width: 100%;

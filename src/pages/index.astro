@@ -1,54 +1,91 @@
 ---
-import { getSortedNotes, getSortedPapers, getSortedProjects } from '../lib/collections';
-import { SITE_TITLE } from '../consts';
+import { render } from 'astro:content';
+import {
+  getProfile,
+  getSortedNotes,
+  getSortedPapers,
+  getSortedProjects,
+  takeHome,
+} from '../lib/collections';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import ContactLinks from '../components/ContactLinks.astro';
 import EmptyState from '../components/EmptyState.astro';
 import NoteItem from '../components/NoteItem.astro';
 import PaperItem from '../components/PaperItem.astro';
 import ProjectItem from '../components/ProjectItem.astro';
+import ViewAllLink from '../components/ViewAllLink.astro';
 
-// 首页的论文栏、项目栏、分享栏与各自的列表页共用同一个取数入口（lib/collections），
-// 排序与预检都在那里。取前 3 条、「查看全部 →」与个人介绍由 #14 组装；
-// 本票只保证「同一套排序不是两个地方各写一遍」，所以这三栏现在就渲染真卡片。
-const papers = await getSortedPapers();
-const projects = await getSortedProjects();
-const notes = await getSortedNotes();
+/*
+ * 首页是「橱窗」，不是第二个列表页：从上到下依次是 个人介绍 → 论文 → 项目 → 分享。
+ *
+ * 取数一律走 `lib/collections` 的同一个入口，与三个列表页共用同一套排序函数——
+ * 两处各写一遍迟早漂移，而漂移**不报错**，只让首页第一篇不是列表页第一篇。
+ *
+ * 降级三档（设计稿 §7.2）由 `takeHome()` 与 `EmptyState` 分担：
+ *   0 条   → 空态句子（`暂无{栏目名}。`）
+ *   1–2 条 → 原样渲染这几条，不补占位、不留白、不重复
+ *   ≥ 3 条 → 取前 HOME_LIMIT 条
+ *
+ * 「查看全部 →」只看**总数**是否超过 HOME_LIMIT（设计稿 §7.3），所以它的判据
+ * 用的是未切片的 `allPapers.length` 等，不能拿 `takeHome()` 的结果去判断。
+ */
+const profile = await getProfile();
+const allPapers = await getSortedPapers();
+const allProjects = await getSortedProjects();
+const allNotes = await getSortedNotes();
+
+const papers = takeHome(allPapers);
+const projects = takeHome(allProjects);
+const notes = takeHome(allNotes);
+
+const { Content: ProfileIntro } = await render(profile);
 ---
 
 <BaseLayout>
-  <h1>{SITE_TITLE}</h1>
+  {
+    /*
+      个人介绍：姓名 + 一段自己写的 Markdown 正文 + 联系方式栏。
+      改这段介绍只改 `src/content/profile/index.md`，不动代码。
+    */
+  }
+  <section class="profile">
+    <h1>{profile.data.name}</h1>
+    <div class="profile-intro"><ProfileIntro /></div>
+    <ContactLinks profile={profile} />
+  </section>
 
   <section>
     <h2>论文</h2>
     {
+      papers.length === 0 ? (
+        <EmptyState label="论文" />
+      ) : (
+        <ul class="paper-list">
+          {papers.map((paper) => <PaperItem paper={paper} />)}
+        </ul>
+      )
+    }
+    {
       /*
-        论文栏与列表页共用 PaperItem 与同一套排序——这条是 #11 的验收判据：
-        「列表页与首页取数共用同一套排序，不各写一遍」。
-        取前 3 条与「查看全部 →」留给 #14。
+        「查看全部 →」传的是**未切片的** `allPapers.length`，不是 `papers.length`：
+        判据看总数（设计稿 §7.3），正好 3 条时不该出现这个链接。
       */
     }
-    {papers.length === 0 ? <EmptyState label="论文" /> : <ul class="paper-list">{papers.map((paper) => <PaperItem paper={paper} />)}</ul>}
+    <ViewAllLink total={allPapers.length} href="/papers/" />
   </section>
 
   <section>
     <h2>项目</h2>
     {
-      /*
-        项目栏与列表页共用 ProjectItem 与同一套排序；取前 3 条与「查看全部 →」
-        留给 #14，所以这里先渲染全部。
-      */
-    }
-    {
       projects.length === 0 ? (
         <EmptyState label="项目" />
       ) : (
         <ul class="project-list">
-          {projects.map((project) => (
-            <ProjectItem project={project} />
-          ))}
+          {projects.map((project) => <ProjectItem project={project} />)}
         </ul>
       )
     }
+    <ViewAllLink total={allProjects.length} href="/projects/" />
   </section>
 
   <section>
@@ -59,17 +96,14 @@ const notes = await getSortedNotes();
         卡片只显示标题与日期，不显示摘要——摘要只进详情页的描述元信息（#13）。
         骨架期这里是 0 条，所以渲染的是「暂无分享。」。
       */
-    }
-    {
       notes.length === 0 ? (
         <EmptyState label="分享" />
       ) : (
         <ul class="note-list">
-          {notes.map((note) => (
-            <NoteItem note={note} />
-          ))}
+          {notes.map((note) => <NoteItem note={note} />)}
         </ul>
       )
     }
+    <ViewAllLink total={allNotes.length} href="/notes/" />
   </section>
 </BaseLayout>

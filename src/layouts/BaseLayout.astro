@@ -1,5 +1,8 @@
 ---
+import type { CollectionEntry } from 'astro:content';
 import { SITE_TITLE } from '../consts';
+import ContactLinks from '../components/ContactLinks.astro';
+import { getProfile } from '../lib/collections';
 import '../styles/global.css';
 
 interface Props {
@@ -16,6 +19,15 @@ interface Props {
 }
 
 const { title, description } = Astro.props;
+
+/**
+ * 页脚的联系方式栏。
+ *
+ * 取数走 `getProfile()`——与首页介绍区同一个入口，因此那份预检（条目必须存在、
+ * 正文必须非空）在**每一个页面**单独构建时都会跑一次。这不是顺手多取一次：
+ * 静态生成器把每个路由各跑一遍，只在首页取的话，别的页面单独构建时就没有这道防线。
+ */
+const profile: CollectionEntry<'profile'> = await getProfile();
 
 // 四项导航只在这里定义一次。
 const navItems = [
@@ -64,5 +76,8 @@ const pageTitle = title ? `${title} · ${SITE_TITLE}` : SITE_TITLE;
     <main>
       <slot />
     </main>
+    <footer class="site-footer">
+      <ContactLinks profile={profile} />
+    </footer>
   </body>
 </html>

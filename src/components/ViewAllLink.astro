@@ -1,0 +1,25 @@
+---
+import { shouldShowViewAll } from '../lib/collections';
+
+// 「查看全部 →」：只在**该栏总数超过 HOME_LIMIT** 时出现（设计稿 §7.3）。
+//
+// 为什么抽成组件而不是三处各写一遍 `<p class="view-all"><a …>查看全部 →</a></p>`：
+// 三处的 href 不同、其余逐字相同，而真正容易写错的是**判据传什么**——
+// 传 `takeHome()` 之后的长度，正好 3 条时会漏掉链接、4 条时又对，
+// 这种错「有时对」所以最难发现。组件把判据和切片绑在同一处：
+// 调用方只能给出**未切片的全集**，由这里同时决定「要不要显示」。
+//
+// 判据走 `lib/collections.ts` 的 `shouldShowViewAll()` 而不是在这里再写一次
+// `> HOME_LIMIT`：那个常量只有一处，改一处三栏一起变。
+interface Props {
+  /** 该栏**未切片**的全部条目数，不是渲染出来的条数。 */
+  total: number;
+  /** 对应列表页的地址，例如 `/papers/`。 */
+  href: string;
+}
+
+const { total, href } = Astro.props;
+const visible = shouldShowViewAll(total);
+---
+
+{visible && <p class="view-all"><a href={href}>查看全部 →</a></p>}

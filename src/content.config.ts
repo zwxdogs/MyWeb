@@ -175,8 +175,42 @@ const notes = defineCollection({
     .strict(),
 });
 
+/**
+ * 个人介绍：单条目集合，**整个站点只有这一条**。
+ *
+ * 为什么不是 `src/consts.ts` 里的常量：改自我介绍要改 TypeScript 在语义上是错的，
+ * 而且 TS 常量拿不到 schema 校验——邮箱写错、URL 少 `https://` 页面照样生成，坏在浏览器里。
+ * 这条取舍是本项目的设计决定，官方对「站点级单例数据放哪」没有条款（设计稿 §5.4）。
+ *
+ * ⚠️ 单条目集合的条目身份有个坑（**只在不写 `slug` 时成立**）：`base` 直接指向
+ * `src/content/profile` 时，自动生成的 `entry.id` 是 `"index"` 而不是 `"profile"`——
+ * 源码里 `/\/index$/` 要求 index 前面还有路径段。而 frontmatter 里写 `slug` 会**覆盖**
+ * 自动生成的 id（§6.3），所以本文件里那行 `slug: profile` 同时起两个作用：
+ * 钉死条目身份，并让 `entry.id` 也变成 `profile`。**删掉它，两者一起坏**。
+ *
+ * 取条目走 `lib/collections.ts` 的 `getProfile()`。它不靠 id 认条目，认的是
+ * 「集合里唯一这一条」——所以「作者忘了写 slug」这件事由下面的 `z.literal` 拦，
+ * 而不是由取数那一侧静默变成空白。
+ *
+ * 正文（自我介绍）不在 schema 的校验范围里，由 `lib/profile-preflight.ts` 断言非空。
+ */
 const profile = defineCollection({
   loader: glob({ base: './src/content/profile', pattern: '**/index.md' }),
+  schema: z.object({
+    /** 字面量，钉死条目身份：写别的、不写，都构建失败。 */
+    slug: z.literal('profile'),
+    /** 页面上你的名字。 */
+    name: z.string().trim().min(1, 'name 不能为空——它是首页最上面那一行'),
+    /**
+     * 邮箱是**必填**：三项联系方式里只有它一定会有，缺了联系方式栏就没有意义。
+     * 用 `z.email()` 而不是 `z.string().email()`：zod 4 里前者是正规写法，后者只是别名。
+     */
+    email: z.email('email 必须是合法邮箱地址，例如 wenxuan@example.com'),
+    /** 有就渲染，没有**整项不出现**——不渲染空链接，也不灰化（设计稿 §5.4）。 */
+    github: z.url('github 必须是完整 URL').optional(),
+    /** 与 `github` 同规则。 */
+    scholar: z.url('scholar 必须是完整 URL').optional(),
+  }),
 });
 
 export const collections = { papers, projects, notes, profile };
