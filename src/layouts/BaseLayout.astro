@@ -4,6 +4,9 @@ import { SITE_TITLE } from '../consts';
 import ContactLinks from '../components/ContactLinks.astro';
 import { getProfile } from '../lib/collections';
 import '../styles/global.css';
+// 与 global.css 里 @font-face 指向同一个文件；Vite 会给它同一份带哈希的产物路径，
+// 所以这里的 preload 和 CSS 里的 src 不会各下一份。
+import fontUrl from '../assets/fonts/noto-sans-sc-subset.woff2?url';
 
 interface Props {
   /** 页面标题；会拼在站点标识后面。首页不传。 */
@@ -29,12 +32,13 @@ const { title, description } = Astro.props;
  */
 const profile: CollectionEntry<'profile'> = await getProfile();
 
-// 四项导航只在这里定义一次。
+// 四项导航只在这里定义一次。`index` 是宽屏侧栏里 `01 首页` 那两数字，
+// 写死字符串而不是运行时 padStart：它不该因为顺序变了就悄悄变宽窄。
 const navItems = [
-  { href: '/', label: '首页' },
-  { href: '/papers/', label: '论文' },
-  { href: '/projects/', label: '项目' },
-  { href: '/notes/', label: '分享' },
+  { href: '/', label: '首页', index: '01' },
+  { href: '/papers/', label: '论文', index: '02' },
+  { href: '/projects/', label: '项目', index: '03' },
+  { href: '/notes/', label: '分享', index: '04' },
 ];
 
 // 比较前把两边的尾斜杠都去掉：`/papers` 与 `/papers/` 是同一页，
@@ -52,32 +56,123 @@ const pageTitle = title ? `${title} · ${SITE_TITLE}` : SITE_TITLE;
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{pageTitle}</title>
     {description && <meta name="description" content={description} />}
+    {/* 浏览器地址栏跟随页面底色；两段 media 由浏览器自己挑，不需要 JS。 */}
+    <meta name="theme-color" content="#fbfbfb" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)" />
+    {/*
+      主题必须在首次绘制前定好，否则选了深色的访客每次刷新都会先闪一帧白。
+      所以这段脚本是 is:inline 的同步脚本，放在 head 里，不走打包。
+      存的值只有 auto / light / dark 三种；auto 时**不写** data-theme，
+      让上面那条 prefers-color-scheme 媒体查询继续负责跟随系统。
+      try/catch 是为了隐私模式下 localStorage 抛异常时不至于让整页脚本挂掉。
+    */}
+    <script is:inline>
+      (function () {
+        try {
+          var stored = localStorage.getItem('theme');
+          if (stored === 'light' || stored === 'dark') {
+            document.documentElement.dataset.theme = stored;
+          }
+        } catch (error) {
+          /* 读不到就按「自动」处理，没有别的可做。 */
+        }
+      })();
+    </script>
+    {/*
+      字体预加载：与 @font-face 里同一个文件。字体在 CSS 里才被发现，
+      而 CSS 要等 HTML 解析到 <link> 才下载，preload 能把这两步压成一步。
+      子集只有约 210 KB，首屏值得这一跳。
+    */}
+    <link
+      rel="preload"
+      href={fontUrl}
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
   </head>
   <body>
-    <header class="site-header">
-      <a class="site-title" href="/">{SITE_TITLE}</a>
-      <nav aria-label="站内导航">
-        <ul class="site-nav">
-          {
-            navItems.map((item) => (
-              <li>
-                <a
-                  href={item.href}
-                  aria-current={currentPath === normalize(item.href) ? 'page' : undefined}
-                >
-                  {item.label}
-                </a>
-              </li>
-            ))
-          }
-        </ul>
-      </nav>
-    </header>
-    <main>
-      <slot />
-    </main>
-    <footer class="site-footer">
-      <ContactLinks profile={profile} />
-    </footer>
+    <a class="skip-link" href="#main">跳到正文</a>
+    <div class="shell">
+      <header class="site-header">
+        <a class="site-title" href="/">{SITE_TITLE}</a>
+        <nav aria-label="站内导航">
+          <ul class="site-nav">
+            {
+              navItems.map((item) => (
+                <li>
+                  <a
+                    href={item.href}
+                    aria-current={currentPath === normalize(item.href) ? 'page' : undefined}
+                  >
+                    <span class="nav-index" aria-hidden="true">
+                      {item.index}
+                    </span>
+                    {item.label}
+                  </a>
+                </li>
+              ))
+            }
+          </ul>
+        </nav>
+        {/*
+          三态主题按钮：自动 → 浅色 → 深色 → 自动。
+          带 hidden，下面那段脚本跑起来才显示——没有 JS 时它点了也不会有反应，
+          与其留一个假按钮，不如不显示（此时仍然跟随系统）。
+        */}
+        <button class="theme-toggle" type="button" data-theme-toggle hidden>
+          <span aria-hidden="true">主题</span>
+          <span data-theme-value>自动</span>
+        </button>
+      </header>
+      <main id="main" tabindex="-1">
+        <slot />
+      </main>
+      <footer class="site-footer">
+        <ContactLinks profile={profile} />
+      </footer>
+    </div>
+    <script>
+      const root = document.documentElement;
+      const toggle = document.querySelector<HTMLButtonElement>('[data-theme-toggle]');
+      const label = toggle?.querySelector<HTMLElement>('[data-theme-value]');
+
+      // 三档的名字：存进 localStorage 的值 → 按钮上显示的字。
+      const labels = { auto: '自动', light: '浅色', dark: '深色' };
+      const order = ['auto', 'light', 'dark'];
+
+      const read = () => {
+        try {
+          const stored = localStorage.getItem('theme');
+          return stored === 'light' || stored === 'dark' ? stored : 'auto';
+        } catch {
+          return 'auto';
+        }
+      };
+
+      const apply = (value: string) => {
+        if (value === 'light' || value === 'dark') {
+          root.dataset.theme = value;
+        } else {
+          delete root.dataset.theme;
+        }
+        try {
+          localStorage.setItem('theme', value);
+        } catch {
+          /* 存不下就只在本次会话生效。 */
+        }
+        if (label) label.textContent = labels[value];
+        toggle?.setAttribute('aria-label', `切换主题（当前：${labels[value]}）`);
+      };
+
+      if (toggle) {
+        apply(read());
+        toggle.hidden = false;
+        toggle.addEventListener('click', () => {
+          const next = order[(order.indexOf(read()) + 1) % order.length];
+          apply(next);
+        });
+      }
+    </script>
   </body>
 </html>

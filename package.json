@@ -9,9 +9,13 @@
     "preview": "astro preview",
     "astro": "astro",
     "verify": "node scripts/verify.mjs",
-    "verify:notes": "node scripts/notes-roundtrip.mjs"
+    "verify:notes": "node scripts/notes-roundtrip.mjs",
+    "font:build": "node scripts/build-font.mjs"
   },
   "dependencies": {
     "astro": "^7.4.12"
+  },
+  "devDependencies": {
+    "subset-font": "^2.9.0"
   }
 }

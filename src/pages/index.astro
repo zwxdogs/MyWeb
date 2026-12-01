@@ -50,7 +50,7 @@ const { Content: ProfileIntro } = await render(profile);
   }
   <section class="profile">
     <h1>{profile.data.name}</h1>
-    <div class="profile-intro"><ProfileIntro /></div>
+    <div class="profile-intro prose"><ProfileIntro /></div>
     <ContactLinks profile={profile} />
   </section>
 

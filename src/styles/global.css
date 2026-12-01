@@ -1,15 +1,121 @@
-/* 全站唯一一份样式。
- *
- * 硬约束（规格 #8 / 工单 #9）：只用 4 个变量 —— 文字色 / 背景色 / 最大宽度 / 行高。
- * 不引 CSS 框架、不引外部字体。320 / 768 / 1440 三档宽度都不出现横向滚动。
- */
+/* =============================================================================
+   全站唯一一份样式表 —— 议题 #16「视觉设计」
+
+   这套视觉语言参考 opencode.ai 的官网：灰阶分层、1px 细线代替卡片与阴影、
+   几乎为零的圆角、单一强调色、大留白。但只借「语言」，不借它的布局 ——
+   它的 14.75rem 侧栏 + 1728px 画布是给几十页文档准备的，这里只有四项导航
+   和一条 42rem 阅读列，照搬只会留下空轨道。
+
+   七项设计决定（逐条对应议题正文，理由写在各处注释里）：
+
+   1. 配色：跟随系统，外加一个三态切换按钮（自动 / 浅色 / 深色）。
+      两套灰阶各自过对比度，见下方 --text-* 与 --link 的注释。
+   2. 字体：自托管 Noto Sans SC 子集（可变字重 400–700，单个 woff2）。
+      系统栈做不到「统一」——同一页在 Mac 上是苹方、在 Windows 上是雅黑。
+      文件体积、许可、再生成方式见 src/assets/fonts/README.md。
+   3. 排版：正文 16px / 1.75，阅读列 42rem，标题阶梯 17 / 20 / 28–34px。
+      中文不用 opencode 那种 400 字重 + 负字距（那是拉丁大标题的做法，
+      中文 400 会发虚），标题一律 600、字距 0。
+   4. 组件：列表靠 1px 上边线分行，不用圆角卡片、不用阴影、不用底色块。
+      圆角只留给作者徽标（2px）。卡片封面固定 2:3 并裁切，见 .paper-cover。
+   5. 列表页中英文标题：与首页同构——中文为主，英文小字次要（§16 C5 已定）。
+   6. 论文列表不按年份分组（§16 C6 已定：条目还不够多，分组只会多出一行
+      「2025」压在两篇之间；year 字段一直在，以后要加不用改内容）。
+   7. 图片：列表封面 2:3 裁切，详情页原图完整显示、绝不裁切。
+      裁切只发生在缩略图上 —— 论文配图带坐标轴标签，裁掉就是错的信息。
+
+   三条硬约束（沿用骨架期，未放松）：
+   - 320 / 768 / 1440 三档宽度无横向滚动：max-width + overflow-wrap +
+     img{max-width:100%} 三道防线都在；
+   - 键盘焦点必须可见：全站 :focus-visible 2px 强调色轮廓 + 2px 偏移；
+   - 不引 CSS 框架、不引外部字体（字体文件在仓库里，见 @font-face）。
+   ========================================================================== */
+
+/* ---------- 字体：自托管的子集，不是 CDN ---------- */
+
+/* 只含本站用到的字（927 个字符，其中汉字 811 个，外加拉丁 / 希腊 / 数学符号 /
+   全角标点），可变字重 400–700 一个文件搞定。`swap` 而不是 `optional`：
+   `optional` 在网络慢时会整页退回系统字体且**不再换回**，那正好破坏「统一」；
+   `swap` 会先显示系统字体、字体到位后替换，配合 <link rel="preload"> 通常
+   首屏内就完成，代价是慢网下有一次可见的字形切换。 */
+@font-face {
+  font-family: "Noto Sans SC Site";
+  src: url("../assets/fonts/noto-sans-sc-subset.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ---------- 设计变量 ---------- */
 
 :root {
-  --color-text: #1a1a1a;
-  --color-bg: #ffffff;
-  --max-width: 42rem;
-  --line-height: 1.7;
+  /* 浅色。正文不用纯黑：#3d3d3d 在 #fbfbfb 上是 10.5:1，
+     长时间读中文比 #161616 柔和；标题才用近黑 #161616（17.5:1）。
+     次要文字 #6b6b6b 是 5.15:1 —— 这是小字的下限，再浅就不合格了。 */
+  --bg: #fbfbfb;
+  --surface: #f2f2f2;
+  --line: #e2e2e2;
+  --line-strong: #cfcfcf;
+  --text: #161616;
+  --text-body: #3d3d3d;
+  --text-muted: #6b6b6b;
+  /* 强调色只做三件事：链接、可点文字的 hover、焦点环。
+     #3b5cf6 在 #fbfbfb 上是 5.0:1（AA 正文合格），在 --surface 上 4.7:1。 */
+  --link: #3b5cf6;
+  --link-hover: #2f4fe0;
+
+  --font-sans: "Noto Sans SC Site", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
+
+  /* 阅读列宽度。中文正文一行 35–40 字最舒服，42rem / 16px ≈ 42 个汉字。 */
+  --maxw: 42rem;
+  --sidebar: 14rem;
+  --shell: 64rem;
+  --gutter: clamp(1rem, 5vw, 2rem);
+  --leading: 1.75;
+  --cover: 6.5rem;
+
+  color-scheme: light;
 }
+
+/* 深色。同一套语义名换值，**顺序与浅色块必须一一对应** ——
+   两处都写是为了支持不支持 light-dark() 的浏览器，不是重复劳动。 */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0b0b;
+    --surface: #171717;
+    --line: #2a2a2a;
+    --line-strong: #404040;
+    --text: #f5f5f5;
+    --text-body: #c8c8c8;
+    --text-muted: #9c9c9c;
+    --link: #6ea8ff;
+    --link-hover: #9dc6ff;
+    color-scheme: dark;
+  }
+}
+
+/* 手动选深色时，无论系统偏好都要生效。 */
+:root[data-theme="dark"] {
+  --bg: #0b0b0b;
+  --surface: #171717;
+  --line: #2a2a2a;
+  --line-strong: #404040;
+  --text: #f5f5f5;
+  --text-body: #c8c8c8;
+  --text-muted: #9c9c9c;
+  --link: #6ea8ff;
+  --link-hover: #9dc6ff;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+/* ---------- 基础 ---------- */
 
 *,
 *::before,
@@ -18,167 +124,408 @@
 }
 
 html {
-  /* 任何长单词、长 URL 都允许断行，320 像素宽下也不会把页面撑出横向滚动。 */
+  /* 任何长单词、长 URL 都允许断行：320 像素宽下也不会把页面撑出横向滚动。 */
   overflow-wrap: break-word;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
-  margin: 0 auto;
-  padding: 1.5rem 1rem 3rem;
-  max-width: var(--max-width);
-  background: var(--color-bg);
-  color: var(--color-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK SC",
-    "Microsoft YaHei", sans-serif;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text-body);
+  font-family: var(--font-sans);
   font-size: 1rem;
-  line-height: var(--line-height);
+  line-height: var(--leading);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
 }
 
-h1,
-h2 {
-  line-height: 1.3;
-}
-
-h1 {
-  margin: 1.5rem 0 1rem;
-  font-size: 1.6rem;
-}
-
-h2 {
-  margin: 2rem 0 0.75rem;
-  font-size: 1.25rem;
-}
-
-a {
-  color: inherit;
-}
-
-/* 只用键盘也要走得完全站，并且看得见焦点在哪。 */
-a:focus-visible {
-  outline: 2px solid var(--color-text);
-  outline-offset: 2px;
-}
-
-/* 站点头部：站点标识 + 四项导航。 */
-.site-header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  align-items: baseline;
-  padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--color-text);
-}
-
-.site-title {
-  font-weight: 700;
-  text-decoration: none;
-}
-
-.site-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.site-nav a {
-  text-decoration: none;
-}
-
-.site-nav a[aria-current="page"] {
-  font-weight: 700;
-  text-decoration: underline;
-}
-
-/* 列表页与首页各栏的空态句子。 */
-.empty {
-  margin: 0.5rem 0 0;
-}
-
-/* ---------- 首页：个人介绍与联系方式 ---------- */
-
-/* 介绍正文：一段自己写的 Markdown，段间距与正文一致即可，不额外加框。 */
-.profile-intro p {
-  margin: 0.75rem 0;
-}
-
-/* 联系方式栏：介绍下方与页脚各一次，同一组件，所以样式也只有这一处。
-   三项横排，窄屏自动换行（不靠媒体查询，靠 flex-wrap 就够了）。
-   `min-width: 0` 与 `.site-nav` 同一条理由：flex 子项默认不肯缩到内容宽度以下，
-   邮箱或 URL 一长，320 像素宽下就会把页面撑出横向滚动。 */
-.contact-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  min-width: 0;
-  margin: 1rem 0 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.9rem;
-}
-
-/* 页脚：只有一条联系方式栏，靠一条上边框与正文分开。 */
-.site-footer {
-  margin-top: 3rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--color-text);
-}
-
-.site-footer .contact-links {
-  margin: 0;
-}
-
-/* 「查看全部 →」只在该栏总数超过 HOME_LIMIT 时出现，条件由页面判断，
-   这里只管它长什么样。 */
-.view-all {
-  margin: 0.75rem 0 0;
-  font-size: 0.9rem;
-}
-
-/* 图片永远不超过容器宽度 —— 这是三档宽度无横向滚动的主要防线。 */
+/* 图片永远不超过容器宽度 —— 三档宽度无横向滚动的主要防线。 */
 img {
+  display: block;
   max-width: 100%;
   height: auto;
 }
 
-nav ul,
-section {
-  min-width: 0;
+/* 焦点：全站统一的一圈，2px 强调色 + 2px 偏移，深色浅色都清楚。
+   不用 outline:none 换阴影，因为阴影在强制高对比模式下会被抹掉，轮廓不会。 */
+:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+  border-radius: 1px;
 }
 
-/* ---------- 论文 / 项目列表共用骨架：一条 = 封面 + 标题 + 副信息 ---------- */
+::selection {
+  /* 用正文色反白，而不是用强调色当底：深色主题里强调色是浅蓝，
+     白字压上去只有 2:1，选中一段就看不见字了。反白两套主题都是 17:1。 */
+  background: var(--text);
+  color: var(--bg);
+}
 
-.paper-list,
-.project-list {
+/* 跳到正文：Tab 的第一站。平时藏在视口外，聚焦时滑进来。
+   骨架期没有这个链接，键盘用户每页都要先走四遍导航。 */
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  padding: 0.5rem 0.875rem;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 0.875rem;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus-visible {
+  transform: none;
+  outline-color: var(--link);
+}
+
+/* 正文里的链接一律带下划线：颜色差在色觉障碍下不够，
+   不能只靠「蓝色 vs 灰色」区分可点与不可点。 */
+a {
+  color: var(--link);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+a:hover {
+  color: var(--link-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  a {
+    transition: none;
+  }
+}
+
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+
+strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+ul,
+ol {
   margin: 0;
   padding: 0;
+}
+
+/* ---------- 外壳：窄屏顶栏，宽屏左侧固定栏 ---------- */
+
+.shell {
+  max-width: var(--shell);
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+/* 窄屏：站名一行，导航折到第二行，主题按钮在右上角。 */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  padding-block: 0.875rem;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+.site-title {
+  order: 1;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.site-title:hover {
+  color: var(--link);
+}
+
+/* 导航本身就是那个 <ul>（.site-nav 挂在 ul 上），所以弹性布局直接写在这里；
+   曾经误写成 `.site-nav ul` 选择不到任何东西，窄屏下四行竖排还带圆点。 */
+.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
   list-style: none;
+}
+
+/* 排序要写在 header 的**直接子元素**上——外面还包着一层 <nav>，
+   把 order 写在 ul 上是排不动它的，窄屏就会变成导航跑到站名前面。 */
+.site-header > nav {
+  order: 3;
+  flex: 1 1 100%;
+}
+
+.site-nav a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+
+.site-nav a:hover {
+  color: var(--text);
+}
+
+.site-nav a[aria-current="page"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* 索引数字只在宽屏侧栏里出现：窄屏横排时 `01 首页 02 论文 …` 太吵。 */
+.nav-index {
+  display: none;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.site-nav a[aria-current="page"] .nav-index {
+  color: var(--link);
+}
+
+/* 主题按钮：三态循环（自动 → 浅色 → 深色）。外观是一个小方框，
+   与全站零圆角的语言一致；没有 JS 时它带 hidden，不出现。 */
+.theme-toggle {
+  order: 2;
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.25rem 0.5rem;
+  background: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 0;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.theme-toggle:hover {
+  color: var(--text);
+  border-color: var(--text-muted);
+}
+
+.theme-toggle [data-theme-value] {
+  color: var(--text);
+}
+
+.theme-toggle[hidden] {
+  display: none;
+}
+
+@media (min-width: 60rem) {
+  .shell {
+    display: grid;
+    grid-template-columns: var(--sidebar) minmax(0, 1fr);
+    column-gap: clamp(2rem, 5vw, 4rem);
+    align-items: start;
+  }
+
+  /* 侧栏是整页的「目录页」：站名、编号导航、主题按钮上下排开，
+     滚正文时它不动。100dvh 而不是 100vh：移动端地址栏收放时不抖。 */
+  .site-header {
+    grid-column: 1;
+    grid-row: 1;
+    position: sticky;
+    top: 0;
+    align-self: start;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 2.5rem;
+    height: 100vh;
+    height: 100dvh;
+    padding-block: 2.75rem 2rem;
+    background: none;
+    border-bottom: 0;
+  }
+
+  .site-title {
+    order: 0;
+    max-width: 11rem;
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+
+  .site-header > nav {
+    order: 0;
+    flex: 0 0 auto;
+  }
+
+  .site-nav {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .site-nav a {
+    padding-block: 0.5rem;
+    font-size: 0.9375rem;
+  }
+
+  /* 当前页左侧一条 2px 短竖线。用 ::before 而不是 border-left，
+     是为了让它与文字基线对齐、不把整行往右推。 */
+  .site-nav a[aria-current="page"] {
+    position: relative;
+  }
+
+  .site-nav a[aria-current="page"]::before {
+    content: "";
+    position: absolute;
+    left: -0.75rem;
+    top: 0.85rem;
+    width: 2px;
+    height: 1rem;
+    background: var(--link);
+  }
+
+  .nav-index {
+    display: inline;
+  }
+
+  .theme-toggle {
+    order: 0;
+    margin-inline-start: 0;
+    margin-top: auto;
+    align-self: flex-start;
+  }
+
+  main {
+    grid-column: 2;
+    grid-row: 1;
+    padding-block: 2.75rem 0;
+  }
+
+  .site-footer {
+    grid-column: 2;
+    grid-row: 2;
+  }
+}
+
+main {
+  display: block;
+  min-width: 0;
+  padding-block: 2rem 0;
+}
+
+/* 跳过导航后焦点落到 <main tabindex="-1">：容器本身不是可交互控件，
+   给它画一圈轮廓只会让人以为整页被选中了。真正可点的元素仍在
+   :focus-visible 的规则里。 */
+main:focus {
+  outline: none;
+}
+
+main > * {
+  max-width: var(--maxw);
+}
+
+/* 列表页的栏目标题（论文 / 项目 / 分享）。首页与详情页的 h1 在下面各自定尺寸。 */
+main > h1 {
+  font-size: clamp(1.75rem, 1.5rem + 1.1vw, 2.25rem);
+  line-height: 1.2;
+}
+
+main > h1 + * {
+  margin-top: 1.75rem;
+}
+
+/* ---------- 首页 ---------- */
+
+.profile h1 {
+  font-size: clamp(1.875rem, 1.4rem + 2vw, 2.75rem);
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.profile-intro {
+  margin-top: 1.25rem;
+}
+
+.profile .contact-links {
+  margin-top: 1.5rem;
+}
+
+/* 首页三栏之间用一条上边线断开，间距比栏内条目大一档。
+   这是 opencode 的分层方式：不画卡片，只画线。 */
+main > section + section {
+  margin-top: 3.5rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--line);
+}
+
+main > section > h2 {
+  font-size: 1.25rem;
+}
+
+main > section > h2 + * {
+  margin-top: 1rem;
+}
+
+/* ---------- 列表：论文 / 项目共用骨架 ---------- */
+
+.paper-list,
+.project-list,
+.note-list {
+  list-style: none;
+  min-width: 0;
 }
 
 .paper-item,
 .project-item {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem 1rem;
   align-items: flex-start;
-  padding: 1rem 0;
-  border-top: 1px solid var(--color-text);
+  gap: 0.75rem 1.25rem;
+  min-width: 0;
+  padding-block: 1.5rem;
 }
 
-.paper-item:first-child,
-.project-item:first-child {
-  border-top: 0;
+.paper-item + .paper-item,
+.project-item + .project-item {
+  border-top: 1px solid var(--line);
 }
 
-/* 封面宽度固定、不参与拉伸；论文没有配图时整块不渲染，也不留白。
-   封面本身不是链接（见 PaperItem.astro 的注释）：导航由标题承担，
-   图片只承担替代文字，所以这里只管尺寸。 */
+/* 封面：固定 2:3 框 + cover 裁切（§16 图片呈现的决定）。
+   选 2:3 是因为站内三张图的实际比例是 0.57 / 0.71 / 0.62，2:3 最多裁 7%；
+   4:5 会把第一张论文图裁掉近三成，坐标轴标签就没了。
+   裁切只发生在缩略图 —— 详情页的原图是 contain 语义（不设固定高度），
+   以后若有人把 object-fit: cover 抄到详情页，就是在裁科研数据。 */
 .paper-cover,
 .project-cover {
-  flex: 0 0 7rem;
-  max-width: 7rem;
+  flex: 0 0 var(--cover);
+  width: var(--cover);
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  object-position: top center;
+  background: var(--surface);
+  border: 1px solid var(--line);
 }
 
 .paper-item-body,
@@ -189,154 +536,390 @@ section {
 
 .paper-item-title,
 .project-item-title {
-  margin: 0;
-  font-size: 1.05rem;
-  line-height: 1.4;
+  font-size: 1.0625rem;
+  line-height: 1.45;
 }
 
 .paper-item-title a,
 .project-item-title a {
+  color: var(--text);
   text-decoration: none;
 }
 
 .paper-item-title a:hover,
 .project-item-title a:hover {
+  color: var(--link);
   text-decoration: underline;
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 1px;
 }
 
-/* 英文原名是次要行，与中文主标题同构于首页与详情页。 */
+/* 英文原名、venue、日期都是次要信息：13px、次要色、行高 1.6。
+   与详情页同构（§16 C5 已定：列表页与首页一致，中文为主、英文小字）。 */
 .paper-item-title-en,
 .paper-detail-title-en {
-  margin: 0.25rem 0 0;
-  font-size: 0.85rem;
-  line-height: 1.5;
+  margin-top: 0.35rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.6;
 }
 
 .paper-item-venue,
 .paper-detail-venue {
-  margin: 0.25rem 0 0;
-  font-size: 0.9rem;
+  margin-top: 0.2rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.6;
 }
 
-/* ---------- 论文详情 ---------- */
-
-.paper-detail-authors {
-  margin: 0.75rem 0 1rem;
-  font-size: 0.95rem;
-}
-
-/* 徽标只是个不抢眼的标签：它说明「这一位是你，且你是第一作者」。 */
-.role-badge {
-  display: inline-block;
-  margin-left: 0.25rem;
-  padding: 0 0.35rem;
-  border: 1px solid var(--color-text);
-  border-radius: 0.2rem;
-  font-size: 0.75rem;
-  line-height: 1.4;
-  vertical-align: 0.1em;
-}
-
-.paper-detail-links,
-.project-detail-links {
-  margin: 1rem 0;
-  padding: 0;
-  list-style: none;
-}
-
-.paper-detail-links li + li,
-.project-detail-links li + li {
-  margin-top: 0.25rem;
-}
-
-.paper-detail-figures figure {
-  margin: 1.5rem 0;
-}
-
-.paper-detail-figures figcaption {
-  margin-top: 0.5rem;
-  font-size: 0.85rem;
-  line-height: 1.5;
-}
-
-.back-link {
-  margin-top: 2rem;
-  font-size: 0.9rem;
-}
-
-/* ---------- 项目列表的专属行：日期与一句话简介（骨架与论文共用） ---------- */
-
-.project-item-date {
-  margin: 0.25rem 0 0;
-  font-size: 0.8rem;
-  line-height: 1.5;
+/* 项目卡与分享条目的日期。 */
+.project-item-date,
+.note-item-date,
+.project-detail-date,
+.note-detail-date {
+  margin-top: 0.35rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
 }
 
 .project-item-summary {
-  margin: 0.25rem 0 0;
-  font-size: 0.95rem;
+  margin-top: 0.4rem;
+  font-size: 0.9375rem;
+  line-height: 1.7;
 }
 
-/* ---------- 项目详情 ---------- */
-
-.project-detail-date {
-  margin: 0.25rem 0 0;
-  font-size: 0.85rem;
-}
-
-.project-detail-summary {
-  margin: 1rem 0;
-}
-
-.project-detail-stack {
-  margin: 1rem 0;
-}
-
-.project-detail-shots img {
-  display: block;
-  margin: 1.5rem 0;
-}
-
-/* ---------- 分享列表与详情 ---------- */
-
-.note-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* 分享条目没有封面：只有一条标题和一行日期，所以不用 flex 横向排布，
-   靠 border-top 分行就够——列表里只有文字，不需要卡片骨架。 */
+/* 分享条目没有封面，只有标题与日期 —— 不需要 flex，靠线分行就够。 */
 .note-item {
-  padding: 1rem 0;
-  border-top: 1px solid var(--color-text);
+  padding-block: 1.25rem;
 }
 
-.note-item:first-child {
-  border-top: 0;
+.note-item + .note-item {
+  border-top: 1px solid var(--line);
 }
 
 .note-item-title {
-  margin: 0;
-  font-size: 1.05rem;
-  line-height: 1.4;
+  font-size: 1.0625rem;
+  line-height: 1.45;
 }
 
 .note-item-title a {
+  color: var(--text);
   text-decoration: none;
 }
 
 .note-item-title a:hover {
+  color: var(--link);
   text-decoration: underline;
+  text-underline-offset: 0.18em;
 }
 
-.note-item-date {
-  margin: 0.25rem 0 0;
-  font-size: 0.8rem;
+/* 「查看全部 →」：只在总数超过 3 条时出现，条件由 ViewAllLink 判断。 */
+.view-all {
+  margin-top: 1.25rem;
+  font-size: 0.875rem;
+}
+
+.view-all a {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent);
+}
+
+.view-all a:hover {
+  text-decoration-color: currentColor;
+}
+
+/* ---------- 详情页 ---------- */
+
+.paper-detail h1,
+.project-detail h1,
+.note-detail h1 {
+  font-size: clamp(1.625rem, 1.4rem + 1.1vw, 2.125rem);
+  line-height: 1.3;
+}
+
+.paper-detail-authors {
+  margin-top: 1rem;
+  font-size: 0.9375rem;
+  line-height: 1.8;
+}
+
+/* 徽标只是个不抢眼的标签：说明「这一位是你，且你是第一作者」。
+   全站唯一带圆角的东西（2px），因为它比正文小、方角会显得像故障。 */
+.role-badge {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0 0.375rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
   line-height: 1.5;
+  vertical-align: 0.1em;
 }
 
-.note-detail-date {
-  margin: 0.25rem 0 0;
-  font-size: 0.85rem;
+.paper-detail-summary {
+  margin-top: 1.5rem;
+}
+
+/* 简介是「一个字段按空行拆成多段」，不是 Markdown，所以拿不到 .prose 的间距。 */
+.paper-detail-summary p + p {
+  margin-top: 0.9em;
+}
+
+.paper-detail-links,
+.project-detail-links {
+  margin-top: 1.25rem;
+  list-style: none;
+  font-size: 0.9375rem;
+}
+
+.paper-detail-links li + li,
+.project-detail-links li + li {
+  margin-top: 0.35rem;
+}
+
+.paper-detail-links a,
+.project-detail-links a {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.paper-detail-figures {
+  margin-top: 2.5rem;
+}
+
+.paper-detail-figures figure {
+  margin: 0;
+}
+
+.paper-detail-figures figure + figure {
+  margin-top: 2.5rem;
+}
+
+/* 详情页的图：宽度占满阅读列、高度自适应 —— 不裁、不设固定比例。 */
+.paper-detail-figures img {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.paper-detail-figures figcaption {
+  margin-top: 0.625rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+
+.project-detail-summary {
+  margin-top: 1.5rem;
+}
+
+.project-detail-stack {
+  margin-top: 1rem;
+  font-size: 0.9375rem;
+  color: var(--text-body);
+}
+
+.project-detail-shots {
+  margin-top: 2.5rem;
+}
+
+.project-detail-shots img {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.project-detail-shots img + img {
+  margin-top: 1.5rem;
+}
+
+/* 正文块：与上面的图/链接拉开一档，和详情页其它块（2.5rem）同节奏。
+   `.prose` 自己把首段的上边距归零了，所以上间距只能由容器给。
+   分享没有配图与链接，标题下面直接就是正文，所以那一档更小。 */
+.paper-detail-body,
+.project-detail-body {
+  margin-top: 2.5rem;
+}
+
+.note-detail-body {
+  margin-top: 1.75rem;
+}
+
+.back-link {
+  margin-top: 3rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.875rem;
+}
+
+/* ---------- Markdown 正文：自我介绍、论文正文、项目正文、分享正文 ---------- */
+
+/* 这些内容是作者写的 Markdown，标签不可控（h2/h3/ul/blockquote/code/table），
+   所以样式必须覆盖到。间距用「相邻兄弟」统一给，避免每个标签各写一套 margin。 */
+.prose > * {
+  margin-block: 0;
+}
+
+.prose > * + * {
+  margin-block-start: 1.1em;
+}
+
+.prose h2 {
+  margin-block-start: 2.25em;
+  font-size: 1.25rem;
+}
+
+.prose h3 {
+  margin-block-start: 1.9em;
+  font-size: 1.0625rem;
+}
+
+.prose ul,
+.prose ol {
+  padding-inline-start: 1.4em;
+}
+
+.prose li + li {
+  margin-block-start: 0.35em;
+}
+
+.prose blockquote {
+  padding-inline-start: 1rem;
+  border-inline-start: 2px solid var(--line-strong);
+  color: var(--text-muted);
+}
+
+.prose code {
+  padding: 0.1em 0.35em;
+  background: var(--surface);
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.prose pre {
+  padding: 1rem;
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.prose pre code {
+  padding: 0;
+  background: none;
+  font-size: 0.875rem;
+}
+
+.prose hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.prose img {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.prose a {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.prose th,
+.prose td {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+/* ---------- 空态、404、页脚 ---------- */
+
+.empty {
+  padding-block: 0.5rem;
+  color: var(--text-muted);
+}
+
+.site-footer {
+  margin-top: 5rem;
+  padding-block: 1.5rem 3rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.site-footer .contact-links {
+  margin-top: 0;
+}
+
+.not-found {
+  display: grid;
+  align-content: center;
+  gap: 0.75rem;
+  min-height: 55vh;
+}
+
+.not-found h1 {
+  font-size: clamp(1.625rem, 1.4rem + 1.1vw, 2.125rem);
+}
+
+.not-found p {
+  color: var(--text-muted);
+}
+
+/* ---------- 联系方式栏：首页一次、页脚一次，同一个组件 ---------- */
+
+.contact-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-width: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.contact-links li {
+  display: inline-flex;
+  align-items: baseline;
+}
+
+/* 分隔点用 ::before 生成，不写进 DOM：复制出来是干净的文字。 */
+.contact-links li + li::before {
+  content: "·";
+  margin-inline: 0.6rem;
+  color: var(--text-muted);
+}
+
+.contact-links a {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.contact-links a:hover {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+/* ---------- 窄屏最后一点收窄 ---------- */
+
+/* 320 像素宽时阅读列只剩 288px：封面缩到 5.5rem，
+   标题列还有 ~170px，中文标题一行能放 9 个字。 */
+@media (max-width: 26rem) {
+  :root {
+    --cover: 5.5rem;
+  }
 }

@@ -55,7 +55,7 @@ const { Content } = await render(project);
       {shots.map((shot) => <Image src={shot.src} alt={shot.alt} loading="lazy" />)}
     </section>
 
-    <div class="project-detail-body"><Content /></div>
+    <div class="project-detail-body prose"><Content /></div>
   </article>
 
   <p class="back-link"><a href="/projects/">← 回到项目列表</a></p>

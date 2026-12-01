@@ -2,9 +2,9 @@
 /**
  * `npm run verify`——一条命令回答「站点还健康吗」。
  *
- * 它自己先跑 `npm run build`，然后在 `dist/` 上做 8 条断言。**不需要你手动先构建。**
+ * 它自己先跑 `npm run build`，然后在 `dist/` 上做 9 条断言。**不需要你手动先构建。**
  *
- * 为什么手写、不引测试框架：这 8 条断言都不需要框架（没有 describe/it/assert 的
+ * 为什么手写、不引测试框架：这 9 条断言都不需要框架（没有 describe/it/assert 的
  * 额外语义，只是「跑进程、读文件、比字符串」），多一个常驻依赖就多一处要维护的东西。
  * 设计稿 §14.1 把这条定成施工约束，不是个人偏好。
  *
@@ -25,6 +25,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,8 +62,8 @@ const MIN_IMAGES = 4;
  * `dist/` 整个重建），其余六条按自然顺序跑。所以这里存的是编号与标题，运行顺序
  * 由主流程那一串 `assertion()` 调用决定。
  *
- * 加第 9 条断言时要改的只有两处：这个数组，以及主流程里加一次 `assertion()` 调用。
- * 进度前缀 `[n/8]`、汇总的遍历、失败文案里的「8 条」全部由这里推出来。
+ * 加第 10 条断言时要改的只有两处：这个数组，以及主流程里加一次 `assertion()` 调用。
+ * 进度前缀 `[n/TOTAL]`、汇总的遍历、失败文案里的条数全部由这里推出来。
  */
 const ASSERTIONS = [
   { number: 1, title: '构建退出码非零即失败（不断言具体是 1）' },
@@ -76,6 +77,10 @@ const ASSERTIONS = [
   { number: 6, title: '分享详情页往返验证通过（塞入 → 断言真实标题进产物 → 删除 → 再构建干净）' },
   { number: 7, title: '扫描全部产物的链接与资源引用，逐个断言目标存在' },
   { number: 8, title: `页面里的图片数量达到下限（≥ ${MIN_IMAGES}），且引用的源文件存在于内容目录` },
+  {
+    number: 9,
+    title: '产物里出现的每个字符都在自托管字体的字符集里（缺字就报出是哪几个字）',
+  },
 ];
 
 const TOTAL = ASSERTIONS.length;
@@ -253,6 +258,10 @@ withVerifyLock(() => {
   assertion(8);
   checkImages();
 
+  // ── 断言九：字体覆盖 ──────────────────────────────────────────────
+  assertion(9);
+  checkFontCoverage();
+
   // ── 断言六：分享详情页往返验证 ────────────────────────────────────
   //
   // 放在最后跑：它自己要构建两次（塞入探针一次、删掉探针再一次），会把 `dist/`
@@ -264,10 +273,10 @@ withVerifyLock(() => {
 // ────────────────────────────── 汇总 ──────────────────────────────
 
 /**
- * 打印八条断言的结果，返回没过的那几条的数量。
+ * 打印全部断言的结果，返回没过的那几条的数量。
  *
  * 抽成函数是因为有两条出路：构建失败时提前收场（只报断言一），构建成功时跑完
- * 八条再收场。两条出路必须用同一套汇总，否则「提前收场」那次的输出会长得不一样。
+ * 全部再收场。两条出路必须用同一套汇总，否则「提前收场」那次的输出会长得不一样。
  */
 function report() {
   console.log('');
@@ -544,6 +553,93 @@ function checkImages() {
     missingSources.length === 0,
     `内容目录里的源图对不上 ${missingSources.length} 处：\n${indent(missingSources.join('\n'), '    ')}`,
   );
+}
+
+/**
+ * 断言九：字体覆盖。
+ *
+ * 站点用的是**自托管的子集字体**（约 208 KB，只含站内出现过的 927 个字符），
+ * 换来的代价是：内容里新增一个「字体里没有的字」，那个字就会掉回系统字体，
+ * 在同一行里以另一种字形出现 —— 肉眼能看出来，但构建不会报错。
+ * 这条断言就是那个代价的看门人。
+ *
+ * 做法：把 `dist/` 里全部 `.html` / `.css` / `.js` 的字符收集起来，逐个比对
+ * `src/assets/fonts/subset-manifest.json` 里的字符集。缺字时**把缺的字直接打出来** ——
+ * 「有 3 个字缺失」这种话没法修，`氚 焓 熵` 才能。
+ *
+ * 为什么扫产物而不是扫 `src/`：产物才是访客真正下载的东西。Astro 会把模板里的
+ * 字面量搬进 HTML，Vite 会把样式里的 `content: "·"` 搬进 CSS —— 扫源码会漏掉
+ * 由构建生成的那部分，也会把注释里的字算进去（注释根本不渲染，白白撑大字体）。
+ *
+ * 补字的唯一做法是重跑 `npm run font:build`。
+ */
+function checkFontCoverage() {
+  const MANIFEST = join(ROOT, 'src', 'assets', 'fonts', 'subset-manifest.json');
+  const FONT = join(ROOT, 'src', 'assets', 'fonts', 'noto-sans-sc-subset.woff2');
+
+  if (!existsSync(MANIFEST)) {
+    check(false, `找不到字体清单 ${relative(MANIFEST)}。先跑一次 npm run font:build。`);
+    return;
+  }
+  check(
+    existsSync(FONT),
+    `字体文件 ${relative(FONT)} 不在。@font-face 会指向一个 404，全站掉回系统字体。`,
+  );
+
+  const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8'));
+  const available = new Set(manifest.characters);
+
+  // 清单本身要能对上字体文件：清单是手改不了的吗？不是，所以核一次指纹。
+  if (existsSync(FONT)) {
+    const digest = createHash('sha256').update(readFileSync(FONT)).digest('hex');
+    check(
+      digest === manifest.sha256,
+      `字体文件与清单对不上（字体 ${digest.slice(0, 12)}… / 清单 ${
+        manifest.sha256?.slice(0, 12) ?? '缺失'
+      }…）。有人手改过其中一个，重跑 npm run font:build。`,
+    );
+  }
+
+  const artifacts = walkFiles(DIST).filter((file) => /\.(html|css|js)$/.test(file));
+  check(artifacts.length > 0, 'dist/ 里没有 html/css/js —— 构建没跑完，断言九无从检查。');
+
+  /** 每个缺失字符 → 它第一次出现在哪个产物里（修的时候要知道去哪儿找）。 */
+  const missing = new Map();
+  for (const artifact of artifacts) {
+    let text = readFileSync(artifact, 'utf8');
+    if (artifact.endsWith('.html')) {
+      // 脚本与样式里的字不直接显示给访客：<head> 里的内联主题脚本是给浏览器读的，
+      // 字体只需要覆盖**看得见**的文字。注释同理，先剥掉再比对。
+      text = text
+        .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+        .replace(/<style\b[\s\S]*?<\/style>/gi, '')
+        .replace(/<!--[\s\S]*?-->/g, '');
+    } else if (artifact.endsWith('.js')) {
+      // 打包后的 JS 只有主题切换脚本，里面没有一个汉字会渲染到页面上。
+      continue;
+    } else {
+      text = text.replace(/\/\*[\s\S]*?\*\//g, '');
+    }
+
+    for (const character of text) {
+      if (character.codePointAt(0) < 0x80) continue; // ASCII 全在字体里，跳过省时间
+      if (available.has(character) || missing.has(character)) continue;
+      missing.set(character, relative(artifact));
+    }
+  }
+
+  if (missing.size > 0) {
+    const detail = [...missing.entries()]
+      .map(([character, where]) => `「${character}」U+${character.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')} ← ${where}`)
+      .join('\n');
+    check(
+      false,
+      `产物里有 ${missing.size} 个字符不在字体子集里（它们会掉回系统字体，字形与其余文字不一致）：\n` +
+        indent(detail, '    ') +
+        '\n' +
+        indent('修法：npm run font:build（会重新扫内容、重新子集化）。', '    '),
+    );
+  }
 }
 
 /** 断言六：复用已落地的往返脚本，不另写一份（设计稿 §14.1 的明确要求）。 */

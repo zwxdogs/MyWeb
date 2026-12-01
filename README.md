@@ -6,12 +6,12 @@
 
 ## 当前状态
 
-**骨架已落地**（2026-11-18）。8 条路由可构建，`npm run verify` 全绿。
+**骨架已落地**（2026-11-18），**完整视觉设计已落地**（2026-12-01，#16）。8 条路由可构建，`npm run verify` 9 条断言全绿。
 
 ```powershell
 npm install
 npm run dev      # 本地预览 http://localhost:4321
-npm run verify   # 一条命令验收：自己跑构建，再在 dist/ 上做 8 条断言
+npm run verify   # 一条命令验收：自己跑构建，再在 dist/ 上做 9 条断言
 ```
 
 | 项 | 状态 |
@@ -23,9 +23,10 @@ npm run verify   # 一条命令验收：自己跑构建，再在 dist/ 上做 8 
 | 真实内容 | 2 篇论文（本人一作）+ 1 个项目 |
 | 分享 | **0 条**，骨架期刻意留空；空态与详情页模板分别由页面文案与往返验证证明 |
 | 部署上线 / 域名 | **未做**，本轮只保证产物兼容目标平台 |
-| 视觉设计 | 只有一份最简样式（4 个 CSS 变量），完整视觉是下一轮的事 |
+| 视觉设计 | **已完整落地**：浅/深两套灰阶 + 三态主题按钮、自托管 Noto Sans SC 子集（208 KB）、宽屏左侧编号导航、列表封面 2:3 裁切。决定与数值见设计稿 §11 |
+| 字体 | 自托管 `src/assets/fonts/noto-sans-sc-subset.woff2`（927 个字符、SIL OFL 1.1、改名 `Noto Sans SC Site`）；缺字由 `verify` 第 9 条断言拦截，重建用 `npm run font:build` |
 
-**未定 / 移交下一轮的**：列表页中英文标题的主次、论文列表要不要按年份分组、分享第一篇的形态、`profile` 要不要跟进 `.strict()`。详见设计稿 §16。
+**未定 / 移交下一轮的**：分享第一篇的形态、`profile` 要不要跟进 `.strict()`。详见设计稿 §16。（列表页中英文标题主次与论文列表是否按年份分组已在 #16 定案，见设计稿 §16 C5 / C6。）
 
 ## 目录结构
 
@@ -45,9 +46,11 @@ npm run verify   # 一条命令验收：自己跑构建，再在 dist/ 上做 8 
 │   ├── components/           EmptyState / ContactLinks / 卡片组件
 │   ├── lib/                  排序、预检、摘要截取
 │   ├── pages/                8 条路由
-│   └── styles/global.css
+│   ├── assets/fonts/         自托管字体子集 + 字符清单 + OFL
+│   └── styles/global.css     全站唯一样式表（设计决定写在文件头）
 ├── scripts/
-│   ├── verify.mjs            npm run verify：8 条自动断言
+│   ├── verify.mjs            npm run verify：9 条自动断言
+│   ├── build-font.mjs        npm run font:build：重建字体子集与清单
 │   ├── warnings-whitelist.json   构建警告的白名单（按模式匹配，不按条数）
 │   ├── notes-roundtrip.mjs   分享详情页的往返验证（verify 的断言六调用它）
 │   └── verify-lock.mjs       两个脚本共用的互斥锁（它们会抢同一个 dist/ 与探针目录）
@@ -72,7 +75,8 @@ npm run verify   # 一条命令验收：自己跑构建，再在 dist/ 上做 8 
 | 加一篇分享 | 新建 `src/content/notes/<slug>/index.md` |
 | 改自我介绍 / 联系方式 | 改 `src/content/profile/index.md` |
 | 删一条内容 | 删掉那个**整个目录**（图跟着走，不留孤儿） |
-| 改颜色 / 宽度 / 行高 | 改 `src/styles/global.css` 的 4 个变量 |
+| 改颜色 / 宽度 / 行高 | 改 `src/styles/global.css` 顶部的设计变量（深浅两套要一起改） |
+| 改字体 | `npm run font:build`（换源字体或字重范围），见设计稿 §11.3 |
 
 字段怎么填、图怎么压、写错会怎样，逐条见 [站点设计稿](docs/design/站点设计稿.md) §5。
 
@@ -82,12 +86,13 @@ npm run verify   # 一条命令验收：自己跑构建，再在 dist/ 上做 8 
 npm run verify
 ```
 
-它自己先跑 `npm run build`，然后在 `dist/` 上做 8 条断言：构建成功、无错误日志、
+它自己先跑 `npm run build`，然后在 `dist/` 上做 9 条断言：构建成功、无错误日志、
 警告走白名单、路由产物齐、分享详情目录不多不少、详情页往返验证、内部无断链、
-图片达下限。任何一条不过，退出码非零。
+图片达下限、产物里的每个字都在自托管字体里。任何一条不过，退出码非零。
 
-另外 2 条人工（`npm run dev` / `npm run preview` 各点一遍）与 5 条人眼（三档宽度
-无横向滚动、图能显示、键盘走得通、中英文主次、空态文案）见设计稿 §14.2 / §14.3。
+另外 2 条人工（`npm run dev` / `npm run preview` 各点一遍）与 6 条人眼（三档宽度
+无横向滚动、图能显示、键盘走得通、中英文主次、空态文案、深色主题不剩浅底）见设计稿
+§14.2 / §14.3。
 
 ## 已确定的决定
 
@@ -101,7 +106,7 @@ npm run verify
 | 结构 | 首页单页可下滑：介绍 → 论文 → 项目 → 分享，每栏取前 3 |
 | URL | 目录式，`slug` 手填、格式锁死、发布后不可变 |
 | 写错会怎样 | 结构写错 = 构建失败（不是页面悄悄空一块） |
-| 不做 | 部署上线、买域名、完整视觉设计、RSS、站内搜索、评论、双语、服务端能力、分页、标签归档 |
+| 不做 | 部署上线、买域名、RSS、站内搜索、评论、双语、服务端能力、分页、标签归档 |
 
 完整决策与理由见 [站点设计稿](docs/design/站点设计稿.md)。
 
